@@ -1,0 +1,7 @@
+# build output and downloads
+out/
+# your phone's partition backups and stock images: never commit these
+backup/
+*.img
+# fonts you supply for the boot image
+fonts/*.ttf

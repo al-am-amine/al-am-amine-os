@@ -1,0 +1,37 @@
+#!/system/bin/sh
+# AL-AM-AMINE: enter the Alpine Linux userland (apk, nmap, python, ssh ...).
+#   alpine            interactive root shell inside Alpine
+#   alpine CMD ...    run one command inside Alpine
+#   alpine setup      install the standard toolset (needs Wi-Fi)
+export TMPDIR=/data/local/tmp   # mksh here-documents need a writable temp dir
+B=/data/alm/bin/busybox
+R=/data/alm/rootfs
+if [ ! -x $R/bin/busybox ]; then
+  [ -f /data/alm/alpine-minirootfs.tar.gz ] || { echo "alpine: rootfs archive missing"; exit 1; }
+  echo "Unpacking Alpine (one time)..."
+  $B mkdir -p $R && $B tar -xzf /data/alm/alpine-minirootfs.tar.gz -C $R || exit 1
+  echo "al-am-amine" > $R/etc/hostname
+  cat > $R/etc/profile.d/alm.sh <<'P'
+export PS1='\[\e[38;5;208m\]┌──(\[\e[1;38;5;141m\]root@al-am-amine\[\e[0;38;5;208m\])-[\[\e[1;38;5;75m\]alpine:\w\[\e[0;38;5;208m\]]\n\[\e[38;5;208m\]└─\[\e[1;38;5;141m\]#\[\e[0m\] '
+alias ll='ls -la' la='ls -A'
+P
+fi
+# kernel filesystems (once per boot)
+$B mountpoint -q $R/proc || $B mount -t proc proc $R/proc
+$B mountpoint -q $R/sys || $B mount -t sysfs sys $R/sys
+$B mountpoint -q $R/dev || $B mount -o bind /dev $R/dev
+[ -d /dev/pts ] && { $B mountpoint -q $R/dev/pts || $B mount -o bind /dev/pts $R/dev/pts; }
+$B mkdir -p $R/sdcard $R/root/home
+$B mountpoint -q $R/sdcard || $B mount -o bind /sdcard $R/sdcard 2>/dev/null
+$B mountpoint -q $R/root/home || $B mount -o bind /data/alm/home $R/root/home
+# DNS from the current network
+if [ -s /data/alm/resolv.conf ]; then $B cp /data/alm/resolv.conf $R/etc/resolv.conf
+else echo "nameserver 1.1.1.1" > $R/etc/resolv.conf; fi
+ENV="$B env -i HOME=/root TERM=${TERM:-xterm-256color} PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin LANG=C.UTF-8"
+if [ "$1" = setup ]; then
+  exec $B chroot $R $ENV /bin/sh -c 'apk update && apk add bash curl wget nmap nmap-scripts openssh-client python3 git vim htop tcpdump iperf3 bind-tools net-tools iproute2 iw socat netcat-openbsd tmux jq file less'
+elif [ $# -gt 0 ]; then
+  exec $B chroot $R $ENV "$@"
+else
+  exec $B chroot $R $ENV /bin/sh -l
+fi

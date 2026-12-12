@@ -1,0 +1,154 @@
+#!/system/bin/sh
+# AL-AM-AMINE: Kali Linux (armhf, kali-rolling) as a native root chroot.
+#   kali              Kali root shell (zsh, Kali prompt)
+#   kali CMD ...      run one command in Kali   (e.g. kali nmap -sn 192.168.1.0/24)
+#   kali setup        apt update + core Kali toolset (needs Wi-Fi); 'kali setup full' = kali-linux-headless
+#   kali status       where Kali lives, size, mode
+#   kali stop         unmount everything (before removing the SD card)
+# Falls back to proot (fake kernel 4.19) if this kernel ever refuses a binary.
+export TMPDIR=/data/local/tmp   # mksh here-documents need a writable temp dir
+B=/data/alm/bin/busybox
+ARCHIVE=/data/alm/kali-rootfs.tar.xz
+LOCF=/data/alm/kali.where
+
+# ---------------------------------------------------------------- location
+pick_dir() {
+  # 1) SD card formatted ext4  2) internal /data if roomy  3) loop image on the SD card
+  if $B grep -q " /sdcard ext4 " /proc/mounts; then echo /sdcard/kali; return; fi
+  free=$($B df -Pm /data | $B awk 'NR==2{print $4}')
+  if [ "${free:-0}" -gt 1000 ]; then echo /data/alm/kali; return; fi
+  if $B grep -q " /sdcard " /proc/mounts; then echo "img:/sdcard/kali.img"; return; fi
+  echo "none"
+}
+
+R=""
+[ -f $LOCF ] && R=$(cat $LOCF)
+mount_img() {
+  img=$1; R=/data/alm/kali-mnt
+  $B mkdir -p $R
+  $B mountpoint -q $R && return 0
+  $B mount -o loop,noatime $img $R
+}
+case "$R" in img:*) mount_img ${R#img:}; R=/data/alm/kali-mnt;; esac
+
+install_kali() {
+  [ -f $ARCHIVE ] || { echo "kali: $ARCHIVE missing (run tools/install.sh --kali on the PC)"; exit 1; }
+  where=$(pick_dir)
+  case "$where" in
+    none) echo "kali: not enough space (needs ~1.4 GB). Insert an SD card."; exit 1;;
+    img:*)
+      img=${where#img:}
+      echo "Creating a 3 GB Linux image on the SD card (one time)..."
+      $B dd if=/dev/zero of=$img bs=1M count=0 seek=3072 2>/dev/null
+      $B mke2fs -F $img >/dev/null 2>&1 || /data/alm/rootfs/sbin/mkfs.ext4 -F $img || { echo "kali: cannot format image"; exit 1; }
+      mount_img $img || { echo "kali: loop mount failed"; exit 1; }
+      dest=$R;;
+    *) dest=$where; R=$where;;
+  esac
+  echo "Unpacking Kali into $dest (a few minutes on this CPU)..."
+  $B mkdir -p $dest.tmp
+  $B tar -xJf $ARCHIVE -C $dest.tmp || { echo "kali: unpack failed"; exit 1; }
+  if [ -d $dest ] && [ "$(ls -A $dest 2>/dev/null)" ]; then $B cp -a $dest.tmp/kali-armhf/. $dest/; $B rm -rf $dest.tmp
+  else $B rmdir $dest 2>/dev/null; $B mv $dest.tmp/kali-armhf $dest && $B rmdir $dest.tmp; fi
+  echo "$where" > $LOCF
+  $B rm -f $ARCHIVE   # unpacked: give the 118 MB back (tools/install.sh --kali re-sends it)
+  R=$dest
+  first_boot=1
+}
+
+[ -x "$R/usr/bin/bash" ] || install_kali
+
+# ---------------------------------------------------------- environment
+bind() { $B mountpoint -q "$R$2" || { $B mkdir -p "$R$2"; $B mount -o bind "$1" "$R$2"; }; }
+$B mountpoint -q $R/proc || $B mount -t proc proc $R/proc
+$B mountpoint -q $R/sys || $B mount -t sysfs sys $R/sys
+bind /dev /dev
+[ -d /dev/pts ] && bind /dev/pts /dev/pts
+$B mountpoint -q $R/dev/shm || { $B mkdir -p $R/dev/shm; $B mount -t tmpfs -o size=64m tmpfs $R/dev/shm; }
+$B grep -q " /sdcard " /proc/mounts && [ "${R#/sdcard}" = "$R" ] && bind /sdcard /sdcard
+bind /data/alm/home /root/alm
+
+# network: DNS from the live connection; Android "paranoid network" groups
+if [ -s /data/alm/resolv.conf ]; then $B cp /data/alm/resolv.conf $R/etc/resolv.conf
+else echo "nameserver 1.1.1.1" > $R/etc/resolv.conf; fi
+echo "al-am-amine" > $R/etc/hostname
+: > $R/root/.hushlogin   # our terminal shows its own greeting
+$B grep -q al-am-amine $R/etc/hosts 2>/dev/null || $B printf "127.0.0.1 localhost\n127.0.1.1 al-am-amine\n::1 localhost\n" > $R/etc/hosts
+if ! $B grep -q '^aid_inet:' $R/etc/group; then
+  cat >> $R/etc/group <<'G'
+aid_bt:x:1002:
+aid_bt_net:x:3002:
+aid_inet:x:3003:root,_apt
+aid_net_raw:x:3004:root,_apt
+aid_net_admin:x:3005:root
+G
+  $B mkdir -p $R/etc/apt/apt.conf.d
+  echo 'APT::Sandbox::User "root";' > $R/etc/apt/apt.conf.d/01-alm-sandbox
+fi
+# apt: the official Kali mirror redirector
+[ -s $R/etc/apt/sources.list.d/kali.sources ] || cat > $R/etc/apt/sources.list.d/kali.sources <<'S'
+Types: deb
+URIs: http://http.kali.org/kali
+Suites: kali-rolling
+Components: main contrib non-free non-free-firmware
+Signed-By: /usr/share/keyrings/kali-archive-keyring.gpg
+S
+
+ENVV="HOME=/root USER=root LOGNAME=root SHELL=/usr/bin/zsh TERM=${TERM:-xterm-256color} LANG=C.UTF-8 PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+
+# native chroot if this kernel runs Kali's glibc, otherwise proot with a newer fake kernel
+MODE=chroot
+if ! $B chroot $R /usr/bin/true 2>/dev/null; then MODE=proot; fi
+# inside: run a command in Kali and come back; run: become it (last step)
+inside() {
+  if [ $MODE = chroot ]; then $B chroot $R /usr/bin/env -i $ENVV "$@"
+  else /data/alm/bin/proot -k 4.19.0 -0 -r $R -b /dev -b /proc -b /sys -w /root /usr/bin/env -i $ENVV "$@"; fi
+}
+run() {
+  if [ $MODE = chroot ]; then exec $B chroot $R /usr/bin/env -i $ENVV "$@"
+  else exec /data/alm/bin/proot -k 4.19.0 -0 -r $R -b /dev -b /proc -b /sys -w /root /usr/bin/env -i $ENVV "$@"; fi
+}
+
+if [ -n "$first_boot" ]; then
+  echo "Kali is ready ($MODE). Run 'kali setup' once Wi-Fi is on to install the tools."
+fi
+
+case "$1" in
+  setup)
+    # "kali setup" = a core toolset sized for this phone's 1 GB of free space;
+    # "kali setup full" = more tools (put Kali on an ext4 SD card first);
+    # "kali setup PKG..." = just those packages. Every install is size-checked
+    # first so the phone's own storage can never fill up.
+    shift
+    case "$1" in
+      "") PKGS="nmap sqlmap hydra john aircrack-ng netcat-traditional socat tcpdump nikto dirb whatweb python3-pip git curl wget vim tmux htop dnsutils whois" ;;
+      full) PKGS="nmap sqlmap hydra john aircrack-ng netcat-traditional socat tcpdump tshark nikto dirb gobuster whatweb wfuzz responder impacket-scripts metasploit-framework exploitdb python3-pip git curl wget vim tmux htop dnsutils whois" ;;
+      *) PKGS="$*" ;;
+    esac
+    inside /bin/sh -c "apt-get update -q" || exit 1
+    need=$(inside /bin/sh -c "LANG=C apt-get install -s --no-install-recommends $PKGS" | $B awk '/^Inst /{n++} END{print n+0}')
+    mb=$(inside /bin/sh -c "LANG=C apt-get install --assume-no --no-install-recommends $PKGS 2>/dev/null" | $B sed -n 's/^After this operation, \([0-9.,]*\) \([kMG]B\).*/\1 \2/p' | $B awk '{v=$1; gsub(",","",v); if($2=="GB")v*=1024; if($2=="kB")v/=1024; print int(v)+1}')
+    free=$($B df -Pm $R | $B awk 'NR==2{print $4}')
+    echo "kali: $need packages, about ${mb:-0} MB; ${free} MB free here"
+    if [ "${mb:-0}" -gt $(( free - 200 )) ]; then
+      echo "kali: not enough room (keeps 200 MB free for the system). Use an ext4 SD card, or name fewer packages: kali setup nmap hydra"
+      exit 1
+    fi
+    run /bin/sh -c "DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends $PKGS && apt-get clean"
+    ;;
+  status)
+    echo "location: $(cat $LOCF 2>/dev/null)"; echo "root: $R"; echo "mode: $MODE"
+    $B du -sh $R 2>/dev/null | $B cut -f1 | $B sed 's/^/size: /'
+    ;;
+  stop)
+    for m in $($B awk -v r="$R" '$2 ~ "^"r {print $2}' /proc/mounts | $B sort -r); do $B umount -l $m; done
+    case "$(cat $LOCF 2>/dev/null)" in img:*) $B umount -l $R;; esac
+    echo "kali: unmounted"
+    ;;
+  "")
+    run /bin/sh -c 'cd /root && exec /usr/bin/zsh -l'
+    ;;
+  *)
+    run "$@"
+    ;;
+esac

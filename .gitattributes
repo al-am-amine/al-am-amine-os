@@ -1,0 +1,4 @@
+# The phone's shell (mksh/busybox) breaks on CRLF: keep LF everywhere
+* text=auto eol=lf
+*.png binary
+*.img binary

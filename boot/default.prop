@@ -1,0 +1,10 @@
+ro.secure=0
+ro.debuggable=1
+ro.adb.secure=0
+persist.sys.usb.config=adb
+ro.product.model=AL-AM-AMINE
+ro.product.brand=al-am-amine
+ro.product.manufacturer=AL-AM-AMINE
+ro.product.device=logan2g
+ro.board.platform=sc6820i
+ro.alm.stage=0

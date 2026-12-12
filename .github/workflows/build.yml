@@ -1,0 +1,62 @@
+name: build
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build every program (static armv7, Android NDK)
+        run: |
+          export NDK_BIN="$ANDROID_NDK_LATEST_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          "$NDK_BIN/clang" --version | head -1
+          bash tools/build.sh
+
+      - name: Unit tests (vault crypto, audio DSP)
+        run: bash tools/build.sh check
+
+      - name: Check shell scripts
+        run: for f in tools/*.sh boot/*.sh boot/alpine boot/kali; do bash -n "$f" || exit 1; done
+
+      - name: Package
+        run: |
+          mkdir -p dist/al-am-amine/bin dist/al-am-amine/boot
+          cp out/alm-shell out/alm-audio out/alm-splash out/alm-run out/alm-hci out/alm-wifi out/pocket-hidd out/hidctl dist/al-am-amine/bin/
+          cp boot/* dist/al-am-amine/boot/
+          cp README.md LICENSE dist/al-am-amine/
+          tar -C dist -czf dist/al-am-amine-armv7.tar.gz al-am-amine
+          (cd dist && sha256sum al-am-amine-armv7.tar.gz > SHA256SUMS)
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: al-am-amine-armv7
+          path: |
+            dist/al-am-amine-armv7.tar.gz
+            dist/SHA256SUMS
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: al-am-amine-armv7
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" al-am-amine-armv7.tar.gz SHA256SUMS \
+            --repo "$GITHUB_REPOSITORY" --title "AL-AM-AMINE $GITHUB_REF_NAME" --generate-notes

@@ -1,0 +1,21 @@
+name: Bug report
+description: Something does not work on the phone or in the build
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: "Security problem? Please do **not** open an issue: use *Security → Report a vulnerability*."
+  - type: input
+    id: version
+    attributes: { label: Version or commit, placeholder: v0.1.0 or a commit hash }
+    validations: { required: true }
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options: [Build, Install / boot, Interface, Lock / Vault, SD card, Bluetooth keyboard, Audio, Wi-Fi / Network, Terminal, Other]
+    validations: { required: true }
+  - type: textarea
+    id: what
+    attributes: { label: What happened, description: "Steps, what you expected, what you saw. Logs from /tmp/alm/*.log help." }
+    validations: { required: true }

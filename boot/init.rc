@@ -1,0 +1,51 @@
+# AL-AM-AMINE — boot (KERNEL slot); userland continues in /data/alm/bin/boot.sh
+on early-init
+    start ueventd
+
+on init
+    export PATH /sbin:/alm/bin:/system/bin:/system/xbin
+    export LD_LIBRARY_PATH /system/lib
+    export ANDROID_ROOT /system
+    export ANDROID_DATA /data
+    export HOME /data/alm/home
+    mkdir /system
+    mkdir /data 0771 system system
+    mkdir /tmp
+    mount tmpfs tmpfs /tmp
+    mkdir /sdcard
+    symlink /system/etc /etc
+    write /proc/sys/kernel/hostname al-am-amine
+
+on fs
+    mount ext4 /dev/block/mmcblk0p9 /system ro wait
+    mount ext4 /dev/block/mmcblk0p12 /data nosuid nodev noatime wait
+
+on boot
+    ifup lo
+    write /sys/class/backlight/panel/brightness 150
+    write /sys/class/android_usb/android0/enable 0
+    write /sys/class/android_usb/android0/idVendor 04e8
+    write /sys/class/android_usb/android0/idProduct 6860
+    write /sys/class/android_usb/android0/functions adb
+    write /sys/class/android_usb/android0/iManufacturer AL-AM-AMINE
+    write /sys/class/android_usb/android0/iProduct AL-AM-AMINE
+    write /sys/class/android_usb/android0/iSerial $ro.serialno
+    write /sys/class/android_usb/android0/enable 1
+    start adbd
+    start splash
+    start almboot
+    class_start default
+
+service ueventd /sbin/ueventd
+    critical
+
+service adbd /sbin/adbd
+    disabled
+
+service splash /sbin/alm-splash
+    oneshot
+
+# userland: /data/alm/bin/boot.sh (shell UI, Bluetooth, services)
+service almboot /system/bin/sh /data/alm/bin/boot.sh
+    disabled
+    oneshot
