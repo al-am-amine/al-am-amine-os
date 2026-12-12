@@ -6,6 +6,7 @@
 #include <string.h>
 
 #include "apps.h"
+#include "i18n.h"
 #include "bt.h"
 #include "hid.h"
 #include <unistd.h>
@@ -135,6 +136,21 @@ static void set_draw(void) {
   int y = view.y - off, y0 = y;
   char v[96];
 
+  /* ----------------------------------------------------------- Language */
+  title(&y, "Language");
+  {
+    static const char *ll[] = {"English", "العربية"};
+    static const int lv[] = {0, 1};
+    int L = S.lang;
+    if (seg(ui_id("lang", 0), y, ll, lv, 2, &L)) {
+      S.lang = L;
+      settings_save();
+      i18n_set(L); /* text, direction and the home screen change at once */
+    }
+    y += 48;
+    hint(&y, "The whole interface, right to left in Arabic. The terminal stays in English.");
+  }
+
   /* ------------------------------------------------------------ Display */
   title(&y, "Display");
   ui_card((rect_t){MX, y, CW, ROW_H + 54});
@@ -190,7 +206,7 @@ static void set_draw(void) {
       rect(&U.fb, MX + 18, yy + ROW_H - 1, CW - 18, 1, C_LINE);
       yy += ROW_H;
       int tot = gtot, q = gq;
-      snprintf(v, sizeof v, q ? "%d  (%d to send)" : "%d", tot, q);
+      snprintf(v, sizeof v, q ? tr("%d  (%d to send)") : "%d", tot, q);
       ui_row(ui_id("glog", 0), (rect_t){MX, yy, CW, ROW_H}, 0, 0, "Intrusions logged", v, 0, 1);
       yy += ROW_H;
       if (ui_row(ui_id("gtest", 0), (rect_t){MX, yy, CW, ROW_H}, 0, 0, "Send a test alert", 0, 1, 0)) {
@@ -221,13 +237,14 @@ static void set_draw(void) {
   hint(&y, "The motion sensor runs only while the phone is unlocked. A fall, or a run of hard jolts like someone grabbing it and running, locks at once.");
 
   title(&y, "USB");
-  ui_card((rect_t){MX, y, CW, ROW_H * 2});
-  if (toggle_row(ui_id("adb", 0), y, IC_TERMINAL, C_BLUE, "USB debugging", &S.adb, 1)) {
+  /* "No USB while locked" only means something while USB debugging is on */
+  ui_card((rect_t){MX, y, CW, ROW_H * (S.adb ? 2 : 1)});
+  if (toggle_row(ui_id("adb", 0), y, IC_TERMINAL, C_BLUE, "USB debugging", &S.adb, S.adb)) {
     dirty = 1;
     ui_toast(S.adb ? "adb on" : "adb stays off from next boot");
   }
-  if (toggle_row(ui_id("usbl", 0), y + ROW_H, IC_LOCK, C_PURP, "No USB while locked", &S.usb_lock, 0)) dirty = 1;
-  y += ROW_H * 2;
+  if (S.adb && toggle_row(ui_id("usbl", 0), y + ROW_H, IC_LOCK, C_PURP, "No USB while locked", &S.usb_lock, 0)) dirty = 1;
+  y += ROW_H * (S.adb ? 2 : 1);
   hint(&y, "Keep USB debugging off unless you are developing: with it on, a cable gives shell access.");
 
   /* ------------------------------------------------------------- Wi-Fi */
@@ -270,7 +287,7 @@ static void set_draw(void) {
       if (cur == 2) {
         y += 12;
         ui_card((rect_t){MX, y, CW, ROW_H * 2});
-        snprintf(v, sizeof v, "%d connected", net_ap_clients());
+        snprintf(v, sizeof v, tr("%d connected"), net_ap_clients());
         ui_row(ui_id("apd", 0), (rect_t){MX, y, CW, ROW_H}, IC_HOTSPOT, C_ACC, "Devices", v, 0, 1);
         ui_row(ui_id("apa", 0), (rect_t){MX, y + ROW_H, CW, ROW_H}, 0, 0, "Address", "192.168.43.1", 0, 0);
         y += ROW_H * 2;
@@ -292,13 +309,14 @@ static void set_draw(void) {
       ui_toast(b ? "Bluetooth starting" : "Bluetooth off");
     }
     if (S.bt) {
-      if (toggle_row(ui_id("btv", 0), y + ROW_H, 0, 0, "Visible to new computers", &S.bt_visible, 1)) {
+      if (toggle_row(ui_id("btv", 0), y + ROW_H, 0, 0, "Visible to new devices", &S.bt_visible, 1)) {
         dirty = 1;
+        settings_save(); /* the keyboard service reads it from the file */
         bt_visible(S.bt_visible);
         if (S.bt_visible) { char r[32]; hid_cmd("DISCOVERABLE\n", r, sizeof r); }
       }
       ui_row(ui_id("btn", 0), (rect_t){MX, y + ROW_H * 2, CW, ROW_H}, 0, 0, "Name", "AL-AM-AMINE", 0, 1);
-      ui_row(ui_id("btc", 0), (rect_t){MX, y + ROW_H * 3, CW, ROW_H}, 0, 0, "Computer", bt_conn ? bt_host : "not connected", 0, 0);
+      ui_row(ui_id("btc", 0), (rect_t){MX, y + ROW_H * 3, CW, ROW_H}, 0, 0, "Keyboard typing to", bt_conn ? bt_host : "not connected", 0, 0);
     }
     y += ROW_H * rows;
   }
@@ -308,7 +326,11 @@ static void set_draw(void) {
   {
     static const char *tl2[] = {"AL-AM-AMINE", "Kali Linux"};
     static const int tv2[] = {0, 1};
-    if (seg(ui_id("tk", 0), y, tl2, tv2, 2, &S.term_kali)) dirty = 1;
+    int tk = kali_ok ? S.term_kali : 0; /* Kali can't be the choice while it isn't installed */
+    if (seg(ui_id("tk", 0), y, tl2, tv2, 2, &tk)) {
+      if (tk && !kali_ok) ui_toast("Kali Linux not installed");
+      else { S.term_kali = tk; dirty = 1; }
+    }
     y += 48;
     hint(&y, kali_ok ? "Kali is installed: root shell, apt and the Kali repository. 'kali setup' adds tools."
                      : "Kali is not installed yet. Type 'kali' in the terminal once to unpack it.");
@@ -321,7 +343,7 @@ static void set_draw(void) {
     long long fr, tot;
     sd_free(&fr, &tot);
     char v[48];
-    if (st == SD_READY) snprintf(v, sizeof v, "%lld.%lld GB free", fr / 1024, fr % 1024 * 10 / 1024);
+    if (st == SD_READY) snprintf(v, sizeof v, tr("%lld.%lld GB free"), fr / 1024, fr % 1024 * 10 / 1024);
     else snprintf(v, sizeof v, "%s", sd_message());
     int can_prep = st == SD_BLANK || st == SD_LOCKED || st == SD_ERROR;
     int rows = can_prep ? 2 : 1;

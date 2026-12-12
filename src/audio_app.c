@@ -15,6 +15,8 @@
 #include <unistd.h>
 
 #include "apps.h"
+#include "i18n.h"
+#include "settings.h"
 #include "icons.h"
 
 #define SOCK "/tmp/alm/audio.sock"
@@ -374,6 +376,8 @@ static void au_draw(void) {
     text(&U.fb, F_UI, 24, MX + 76, y + 22, head, C_TEXT, 255);
     if (s.playing && !strcmp(s.src, "wifi")) snprintf(v, sizeof v, "%s · %s", s.fmt, s.from);
     else if (s.playing) snprintf(v, sizeof v, "%s · %s", s.codec, s.peer);
+    else if (s.alive && !S.bt) snprintf(v, sizeof v, "Bluetooth is off: Wi-Fi streaming only");
+    else if (s.alive && !S.bt_visible) snprintf(v, sizeof v, "Paired devices only · Keyboard > Pair new");
     else if (s.alive) snprintf(v, sizeof v, "Pair from your phone or stream from your PC");
     else snprintf(v, sizeof v, "Waiting for alm-audio");
     text(&U.fb, F_UI, 17, MX + 76, y + 54, v, C_MUTED, 255);
@@ -382,10 +386,10 @@ static void au_draw(void) {
     meter(MX + 20, y + 124, CW - 40, 14, s.playing ? s.pk[1] : 0, &hold[1], "R");
     const char *dest = c.out == 2 ? "Phone speaker" : c.out == 1 ? (s.jack ? "Cable jack" : "Cable jack (not plugged)")
                                   : s.jack ? "Cable jack" : "Phone speaker";
-    snprintf(v, sizeof v, "Out: %s", dest);
+    snprintf(v, sizeof v, tr("Out: %s"), tr(dest));
     text(&U.fb, F_UI, 17, MX + 20, y + 152, v, s.jack || c.out == 2 ? C_TEXT : C_MUTED, 255);
     if (s.playing) {
-      snprintf(v2, sizeof v2, "buffer %d ms%s", s.buf, s.xruns ? " · dropouts" : "");
+      snprintf(v2, sizeof v2, tr("buffer %d ms%s"), s.buf, s.xruns ? tr(" · dropouts") : "");
       int w = text_width(F_UI, 17, v2);
       text(&U.fb, F_UI, 17, MX + CW - 20 - w, y + 152, v2, s.xruns ? C_WARN : C_MUTED, 255);
     }

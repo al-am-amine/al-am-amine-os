@@ -9,7 +9,10 @@ typedef struct {
   int roff, goff, boff;             /* channel bit offsets */
   int cx0, cy0, cx1, cy1;           /* clip rectangle (exclusive max) */
   int ox, oy;                       /* translation applied to all drawing */
+  int mirror;                       /* right-to-left: x runs from the right edge (layout mirrored, text kept readable) */
 } fb_t;
+/* mirror a span [x, x+w) of the logical layout into drawing coordinates */
+#define FB_MX(fb, x, w) do { if ((fb)->mirror) (x) = (fb)->w - (x) - (w) - 2 * (fb)->ox; } while (0)
 
 void clip(fb_t *fb, int x, int y, int w, int h); /* in translated coords; intersects */
 void clip_reset(fb_t *fb);
@@ -44,6 +47,12 @@ int  font_load(int slot, const char *path);
 void font_fallback(const char *path); /* add a font searched for missing characters */
 int  font_has(int ch);
 int  text(fb_t *fb, int slot, float px, int x, int y, const char *utf8, uint32_t c, int alpha);
+/* user data (names, SSIDs, file names): drawn as is, never translated */
+int  text_raw(fb_t *fb, int slot, float px, int x, int y, const char *utf8, uint32_t c, int alpha);
+int  text_width_raw(int slot, float px, const char *utf8);
+/* the interface language hook: maps an interface string to its translation */
+extern const char *(*gfx_tr)(const char *);
+int  text_is_rtl(const char *utf8); /* first strong letter is right-to-left */
 int  text_width(int slot, float px, const char *utf8);
 void text_center(fb_t *fb, int slot, float px, int y, const char *s, uint32_t c, int alpha);
 

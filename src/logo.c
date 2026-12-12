@@ -29,6 +29,7 @@ static uint32_t grad(float x) { /* x: -1 (left) .. 1 (right) */
 }
 
 void logo_draw(fb_t *fb, int cx, int cy, int r, float t, float glow) {
+  if (fb->mirror) cx = fb->w - cx; /* symmetric mark: only its place mirrors */
   seg_t hex[6], A[2];
   for (int i = 0; i < 6; i++) { /* pointy-top hexagon, traced clockwise from the top */
     float a0 = -1.5707963f + i * 1.0471976f, a1 = a0 + 1.0471976f;

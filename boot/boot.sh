@@ -11,7 +11,8 @@ if [ -x /data/alm/alm-shell ]; then
   for p in /proc/[0-9]*; do
     case "$(cat $p/cmdline 2>/dev/null)" in /sbin/alm-splash*) kill ${p#/proc/};; esac
   done
-  /data/alm/bin/alm-run -d -l /tmp/alm/shell.log -- /data/alm/alm-shell
+  # -r: if the interface ever stops, it comes straight back (the screen never stays dark)
+  /data/alm/bin/alm-run -d -r -l /tmp/alm/shell.log -- /data/alm/alm-shell
 fi
 # 2. storage: SD card (vfat or ext4) on /sdcard
 mkdir -p /sdcard

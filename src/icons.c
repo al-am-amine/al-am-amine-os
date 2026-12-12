@@ -164,6 +164,9 @@ static float prim_d(const prim_t *p, float px, float py, float s, int *filled) {
 
 void icon_draw(fb_t *fb, int id, int cx, int cy, int size, uint32_t c, int alpha) {
   if (id <= IC_NONE || id >= IC_COUNT || !SET[id].p) return;
+  /* right-to-left: the icon moves to its mirrored place; only arrows turn round */
+  int flip = 0;
+  if (fb->mirror) { cx = fb->w - cx - 2 * fb->ox; flip = id == IC_BACK; }
   float s = size * 0.5f, w = size / 13.0f; /* stroke width scales with the icon */
   if (w < 1.6f) w = 1.6f;
   int x0 = cx - (int)s - 3, x1 = cx + (int)s + 3, y0 = cy - (int)s - 3, y1 = cy + (int)s + 3;
@@ -176,6 +179,7 @@ void icon_draw(fb_t *fb, int id, int cx, int cy, int size, uint32_t c, int alpha
     uint32_t *row = fb->back + (size_t)(y + fb->oy) * fb->w;
     for (int x = x0; x < x1; x++) {
       float px = x + 0.5f - cx, py = y + 0.5f - cy, cov = 0;
+      if (flip) px = -px;
       for (int i = 0; i < SET[id].n; i++) {
         int filled;
         float d = prim_d(&SET[id].p[i], px, py, s, &filled);

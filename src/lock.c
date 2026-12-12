@@ -29,6 +29,7 @@
 #include "icons.h"
 #include "settings.h"
 #include "ui.h"
+#include "i18n.h"
 
 #define CONF "/data/alm/lock.conf"
 #define FAILF "/data/alm/lock.fail"
@@ -577,7 +578,7 @@ static void face_draw(float a) {
     struct tm tm;
     localtime_r(&now, &tm);
     int wd = (tm.tm_wday + 6) % 7; /* Monday first */
-    static const char *dn[] = {"M", "T", "W", "T", "F", "S", "S"};
+
     int cw = 52, x0 = U.fb.w / 2 - cw * 7 / 2, y = 300;
     for (int i = 0; i < 7; i++) {
       time_t di = now + (time_t)(i - wd) * 86400;
@@ -587,8 +588,9 @@ static void face_draw(float a) {
       snprintf(n, sizeof n, "%d", dt.tm_mday);
       int cx = x0 + i * cw + cw / 2, today = i == wd;
       if (today) rrect_vg(&U.fb, cx - 21, y - 6, 42, 70, 21, C_ACC, C_PURP, al);
-      int w1 = text_width(F_UI, 15, dn[i]), w2 = text_width(F_UI, 21, n);
-      text(&U.fb, F_UI, 15, cx - w1 / 2, y + 4, dn[i], today ? C_TEXT : C_MUTED, al);
+      const char *dl = tr_wday_letter(i);
+      int w1 = text_width(F_UI, 15, dl), w2 = text_width(F_UI, 21, n);
+      text(&U.fb, F_UI, 15, cx - w1 / 2, y + 4, dl, today ? C_TEXT : C_MUTED, al);
       text(&U.fb, F_UI, 21, cx - w2 / 2, y + 26, n, C_TEXT, today ? al : al * 200 / 255);
     }
   }
@@ -649,7 +651,7 @@ void lock_draw(void) {
   localtime_r(&now, &tm);
   char t[16], d[48];
   strftime(t, sizeof t, "%H:%M", &tm);
-  strftime(d, sizeof d, "%A, %d %B", &tm);
+  fmt_date(d, sizeof d, &tm);
   /* face <-> unlock method */
   if (mode != L_ENTER) face = 0;
   if (face && !leaving && U.pressed) {
@@ -684,15 +686,17 @@ void lock_draw(void) {
   int it = (mode == L_NEW1 || mode == L_NEW2) ? new_type : cur_type; /* how this step is entered */
   static const char *noun[] = {"PIN", "password", "pattern", "knock"};
   char title[64];
-  if (mode == L_ENTER) snprintf(title, sizeof title, it == LOCK_PATTERN ? "Draw your pattern" : it == LOCK_KNOCK ? "Knock your rhythm" : "Enter %s", noun[it]);
-  else if (mode == L_OLD) snprintf(title, sizeof title, "Current %s", noun[it]);
+  if (mode == L_ENTER && it == LOCK_PATTERN) snprintf(title, sizeof title, "%s", tr("Draw your pattern"));
+  else if (mode == L_ENTER && it == LOCK_KNOCK) snprintf(title, sizeof title, "%s", tr("Knock your rhythm"));
+  else if (mode == L_ENTER) snprintf(title, sizeof title, tr("Enter %s"), tr(noun[it]));
+  else if (mode == L_OLD) snprintf(title, sizeof title, tr("Current %s"), tr(noun[it]));
   else if (mode == L_NEW1)
     snprintf(title, sizeof title, "%s", it == LOCK_PIN ? "New PIN (6-16 digits)" : it == LOCK_PASSWORD ? "New password (6+ characters)" : it == LOCK_KNOCK ? "Knock a rhythm (6+ taps)" : "Draw a new pattern (4+ dots)");
-  else snprintf(title, sizeof title, "Repeat the %s", noun[it]);
+  else snprintf(title, sizeof title, tr("Repeat the %s"), tr(noun[it]));
   int wait = (mode == L_OLD || (mode == L_ENTER && !S.guard)) ? wait_left() : 0; /* the trap never shows a wait */
   char wmsg[64];
   if (wait) {
-    snprintf(wmsg, sizeof wmsg, "Try again in %d:%02d", wait / 60, wait % 60);
+    snprintf(wmsg, sizeof wmsg, tr("Try again in %d:%02d"), wait / 60, wait % 60);
     ui_wake(1000 - (int)(U.t % 1000));
   }
   text_center(&U.fb, F_UI, 20, 214, busy ? "Verifying..." : title, busy ? C_ACC : C_TEXT, 255);
@@ -708,6 +712,10 @@ void lock_draw(void) {
   int can = !busy && !wait && !leaving;
   int n = strlen(code);
 
+  /* the code itself never mirrors: a pattern, a knock or a keypad must be the
+   * same gesture in every language (Arabic phones keep 1 2 3 left to right) */
+  int rtl = ui_rtl_now();
+  if (it != LOCK_PASSWORD) ui_rtl(0);
   if (it == LOCK_KNOCK) {
     knock_draw(can, sx);
   } else if (it == LOCK_PATTERN) {
@@ -736,6 +744,7 @@ void lock_draw(void) {
     if (key(10, cx0, cy0 + 3 * dy, "<", 0) && n && !busy) code[n - 1] = 0;
     if (key(11, cx0 + 2 * dx, cy0 + 3 * dy, "OK", 0) && can && strlen(code)) busy = 1;
   }
+  ui_rtl(rtl);
   if (U.key == K_BACK) {
     if (it == LOCK_KNOCK && nk) { nk = 0; crypto_wipe(kq, sizeof kq); }
     else if (it != LOCK_PATTERN && strlen(code) && it == LOCK_PIN && !busy) code[strlen(code) - 1] = 0;

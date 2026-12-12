@@ -10,6 +10,7 @@
 #include <unistd.h>
 
 #include "apps.h"
+#include "i18n.h"
 
 #define MAXE 400
 typedef struct { char name[96]; int dir; long long size; time_t mt; } ent_t;
@@ -150,7 +151,7 @@ static void f_draw(void) {
     char fr[16], tot[16];
     human((long long)sf.f_bavail * sf.f_bsize, fr, sizeof fr);
     human((long long)sf.f_blocks * sf.f_bsize, tot, sizeof tot);
-    snprintf(info, sizeof info, "%s free of %s", fr, tot);
+    snprintf(info, sizeof info, tr("%s free of %s"), fr, tot);
   }
   text(&U.fb, F_MONO, 15, 16, y, cwd, C_BLUE, 255);
   text(&U.fb, F_UI, 15, W - 16 - text_width(F_UI, 15, info), y, info, C_MUTED, 255);

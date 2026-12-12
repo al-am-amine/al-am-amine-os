@@ -8,6 +8,7 @@
 #include <unistd.h>
 
 #include "apps.h"
+#include "i18n.h"
 #include "lock.h"
 #include "logo.h"
 #include "icons.h"
@@ -134,7 +135,8 @@ static void status_bar(const char *title) {
 
 void app_header(const char *title) {
   rect(&U.fb, 0, BAR, U.fb.w, 56, C_BG);
-  if (ui_button(ui_id("hdr-back", 0), (rect_t){4, BAR + 4, 56, 48}, "‹", B_GHOST)) app_pop();
+  /* back points toward the reading start: left in English, right in Arabic */
+  if (ui_button(ui_id("hdr-back", 0), (rect_t){4, BAR + 4, 56, 48}, "‹", B_GHOST)) app_pop(); /* the chevron icon turns round by itself in Arabic */
   text(&U.fb, F_UI, 26, 62, BAR + 14, title, C_TEXT, 255);
   /* gradient hairline: the brand colours under every title */
   hgrad3(&U.fb, 0, BAR + 55, U.fb.w, 1, mix(C_BG, C_ACC, 120), mix(C_BG, C_PURP, 110), mix(C_BG, C_BLUE, 100), 255);
@@ -159,6 +161,7 @@ static float tile_press[32];
 
 static void paint_backdrop(void) {
   surf_init(&bgs, U.fb.w, U.fb.h);
+  bgs.mirror = ui_lang == LANG_AR;
   fill(&bgs, C_BG);
   /* aurora: smooth radial glows (per pixel, computed once), faded into black */
   struct { float x, y, r, k; int c; } g[] = {
@@ -205,6 +208,7 @@ static void home_draw(void) {
   if (!bgs.back) paint_backdrop();
   if (!tiles.back) {
     surf_init(&tiles, U.fb.w, content_h);
+    tiles.mirror = ui_lang == LANG_AR;
     fill(&tiles, C_BG);
     for (int i = 0; i < n; i++) paint_tile(apps[i], i, 0);
   }
@@ -215,7 +219,7 @@ static void home_draw(void) {
   localtime_r(&now, &tm);
   char t[32], d[64];
   strftime(t, sizeof t, "%H:%M", &tm);
-  strftime(d, sizeof d, "%A, %d %B", &tm);
+  fmt_date(d, sizeof d, &tm);
   text(&U.fb, F_LIGHT, 76, 22, BAR + 14, t, C_TEXT, 255);
   text(&U.fb, F_UI, 20, 26, BAR + 104, d, C_MUTED, 255);
   text(&U.fb, F_MONO, 15, 26, BAR + 132, "AL-AM-AMINE", C_ACC, 255);
@@ -239,6 +243,15 @@ static void home_draw(void) {
 }
 
 static const app_t home_app = {"Home", "", 0, home_draw, 0, 0};
+
+/* change the interface language now: strings, direction, cached pictures */
+void i18n_set(int lang) {
+  ui_lang = lang == LANG_AR ? LANG_AR : LANG_EN;
+  if (bgs.back) surf_free(&bgs);
+  if (tiles.back) surf_free(&tiles);
+  memset(tile_press, 0, sizeof tile_press);
+  ui_rtl(ui_lang == LANG_AR);
+}
 
 /* Android 4.1 ships zoneinfo.idx/.dat (old format) that bionic can't read:
  * look up the zone's raw UTC offset there and export a POSIX TZ string. */
@@ -357,6 +370,8 @@ int main(void) {
   set_timezone();
   settings_load();
   if (ui_init()) return 1;
+  ui_lang = S.lang == LANG_AR ? LANG_AR : LANG_EN;
+  i18n_init();
   font_load(F_UI, "/res/fonts/Roboto-Regular.ttf");
   font_load(F_MONO, "/res/fonts/DroidSansMono.ttf");
   font_load(F_LIGHT, "/res/fonts/Roboto-Light.ttf");
@@ -425,7 +440,7 @@ int main(void) {
         int n = guard_unseen();
         if (n > 0) {
           char m[96];
-          snprintf(m, sizeof m, "%d intrusion attempt%s while locked - see Settings > Security", n, n > 1 ? "s" : "");
+          snprintf(m, sizeof m, tr("Intrusion attempts while locked: %d - see Settings > Security"), n);
           ui_toast(m);
           guard_seen();
         }

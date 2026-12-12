@@ -11,6 +11,7 @@
 #include <unistd.h>
 
 #include "apps.h"
+#include "i18n.h"
 #include "bt.h"
 #include "guard.h"
 #include "icons.h"
@@ -151,7 +152,7 @@ static void quick_panel(void) {
   localtime_r(&now, &tm);
   char t[16], d[40];
   strftime(t, sizeof t, "%H:%M", &tm);
-  strftime(d, sizeof d, "%A, %d %B", &tm);
+  fmt_date(d, sizeof d, &tm);
   text(&U.fb, F_LIGHT, 38, 20, y0 + 10, t, C_TEXT, 255);
   text(&U.fb, F_UI, 17, 22, y0 + 58, d, C_MUTED, 255);
   int gw = (U.fb.w - 20 * 2 - 3 * 10) / 4, gy = y0 + 90;
@@ -293,11 +294,11 @@ int sysui_boot_active(void) {
       FILE *z = fopen("/proc/swaps", "r");
       if (z) { fread(sw, 1, sizeof sw - 1, z); fclose(z); }
       long mem = sysconf(_SC_PHYS_PAGES) * (sysconf(_SC_PAGESIZE) / 1024) / 1024;
-      snprintf(boot_line[4], 64, strstr(sw, "zram") ? "Memory %ld MB + 160 MB compressed" : "Memory %ld MB", mem);
+      snprintf(boot_line[4], 64, strstr(sw, "zram") ? tr("Memory %ld MB + 160 MB compressed") : "Memory %ld MB", mem);
       boot_ok[4] = 1;
       struct statfs fs;
       long freemb = statfs("/data", &fs) == 0 ? (long)((unsigned long long)fs.f_bavail * fs.f_bsize >> 20) : -1;
-      snprintf(boot_line[5], 64, "Storage %ld MB free", freemb);
+      snprintf(boot_line[5], 64, tr("Storage %ld MB free"), freemb);
       boot_ok[5] = freemb > 200;
     }
   }

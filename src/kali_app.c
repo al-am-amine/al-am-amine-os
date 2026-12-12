@@ -4,6 +4,7 @@
  * terminal, or installs a missing one (alm-setup checks the free space first).
  * Everything here is file checks (access/statvfs/sysfs): no process, no wait. */
 #include "apps.h"
+#include "i18n.h"
 #include "icons.h"
 #include <stdio.h>
 #include <string.h>
@@ -216,7 +217,7 @@ static void kali_draw(void) {
   hgrad3(&U.fb, 30, y, W - 60, 1, C_ACC, C_PURP, C_CARD, 255);
   text(&U.fb, F_UI, 16, 30, y + 14, "KALI LINUX", C_ACC, 255);
   text(&U.fb, F_UI, 22, 30, y + 36, installed ? "kali-rolling · native root" : "Not installed", C_TEXT, 255);
-  if (installed) snprintf(b, sizeof b, "%d of %d tools  ·  %d MB free", nhave, ntools, free_mb);
+  if (installed) snprintf(b, sizeof b, tr("%d of %d tools  ·  %d MB free"), nhave, ntools, free_mb);
   else snprintf(b, sizeof b, "Open the shell once to unpack it");
   text(&U.fb, F_MONO, 16, 30, y + 68, b, installed ? C_GOOD : C_MUTED, 255);
   if (installed) {
@@ -239,7 +240,7 @@ static void kali_draw(void) {
   hw_line(&y, hw_bt ? 1 : 0, "Bluetooth", hw_bt ? "hci0 · L2CAP RFCOMM BNEP HIDP" : "off: turn on in Settings");
   hw_line(&y, 1, "Raw sockets", "SYN scans, packet capture, NAT");
   hw_line(&y, hw_tun ? 1 : 0, "Tunnel", hw_tun ? "/dev/net/tun · VPN, Tor" : "missing: open the shell once");
-  snprintf(b, sizeof b, "%s%s battery %d%%", hw_acc ? "accelerometer · " : "", "vibrator ·", battery);
+  snprintf(b, sizeof b, tr("%s%s battery %d%%"), hw_acc ? tr("accelerometer · ") : "", tr("vibrator ·"), battery);
   hw_line(&y, 1, "Sensors", b);
   hw_line(&y, 0, "USB host", "none: no external adapters");
   y = hy + 6 * 32 + 16 + 18;
@@ -255,7 +256,7 @@ static void kali_draw(void) {
     rect_t r = {14, y, W - 28, 58};
     if (ui_button(ui_id("k-cat", c), r, "", B_LIST)) sel = sel == c ? -1 : c;
     text(&U.fb, F_UI, 21, 30, y + 8, k->title, C_TEXT, 255);
-    snprintf(b, sizeof b, "%d of %d installed", got, k->n);
+    snprintf(b, sizeof b, tr("%d of %d installed"), got, k->n);
     text(&U.fb, F_UI, 15, 30, y + 34, b, got == k->n ? C_GOOD : got ? C_MUTED : C_WARN, 255);
     /* open/closed chevron */
     int cx = W - 40, cy = y + 29;
@@ -292,7 +293,7 @@ static void kali_draw(void) {
       y += 58;
     }
     if (got < k->n && installed) {
-      snprintf(b, sizeof b, "Install the %s pack", k->pack);
+      snprintf(b, sizeof b, tr("Install the %s pack"), k->pack);
       if (ui_button(ui_id("k-pk", c), (rect_t){28, y, W - 42, 46}, b, B_NORMAL)) {
         snprintf(b, sizeof b, "alm-setup %s", k->pack);
         term_run(b, 1);

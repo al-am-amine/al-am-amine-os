@@ -9,6 +9,7 @@
 #include <time.h>
 
 #include "apps.h"
+#include "i18n.h"
 #include "guard.h"
 #include "icons.h"
 
@@ -129,7 +130,7 @@ void decoy_draw(void) {
   localtime_r(&now, &tm);
   char t[16], d[48];
   strftime(t, sizeof t, "%H:%M", &tm);
-  strftime(d, sizeof d, "%A, %d %B", &tm);
+  fmt_date(d, sizeof d, &tm);
   text_center(&U.fb, F_LIGHT, 72, 70, t, rgb(255, 255, 255), 255);
   text_center(&U.fb, F_UI, 20, 158, d, rgb(225, 235, 245), 255);
   /* setup card */

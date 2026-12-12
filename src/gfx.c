@@ -128,6 +128,7 @@ void fb_present(fb_t *fb) {
 void clip_reset(fb_t *fb) { fb->cx0 = fb->cy0 = 0; fb->cx1 = fb->w; fb->cy1 = fb->h; fb->ox = fb->oy = 0; }
 
 void clip(fb_t *fb, int x, int y, int w, int h) {
+  FB_MX(fb, x, w);
   x += fb->ox; y += fb->oy;
   if (x > fb->cx0) fb->cx0 = x;
   if (y > fb->cy0) fb->cy0 = y;
@@ -148,6 +149,7 @@ void fill(fb_t *fb, uint32_t c) {
 void rect(fb_t *fb, int x, int y, int w, int h, uint32_t c) { rect_a(fb, x, y, w, h, c, 255); }
 
 void rect_a(fb_t *fb, int x, int y, int w, int h, uint32_t c, int a) {
+  FB_MX(fb, x, w);
   x += fb->ox; y += fb->oy;
   if (x < fb->cx0) { w -= fb->cx0 - x; x = fb->cx0; }
   if (y < fb->cy0) { h -= fb->cy0 - y; y = fb->cy0; }
@@ -205,6 +207,7 @@ static inline void span(uint32_t *p, int x0, int x1, uint32_t c, int a) {
 
 static void rrect_rows_(fb_t *fb, int x, int y, int w, int h, int r, uint32_t c0, uint32_t c2, int grad, int a) {
   uint32_t c = c0;
+  FB_MX(fb, x, w);
   x += fb->ox; y += fb->oy;
   if (r * 2 > h) r = h / 2;
   if (r * 2 > w) r = w / 2;
@@ -245,6 +248,7 @@ static void rrect_rows_(fb_t *fb, int x, int y, int w, int h, int r, uint32_t c0
  * R of the segment, so a long thin line costs its own area, not its box. */
 void line_aa(fb_t *fb, float x0, float y0, float x1, float y1, float width, uint32_t c, int alpha) {
   if (alpha <= 0 || width <= 0) return;
+  if (fb->mirror) { x0 = fb->w - x0 - 2 * fb->ox; x1 = fb->w - x1 - 2 * fb->ox; }
   x0 += fb->ox; x1 += fb->ox; y0 += fb->oy; y1 += fb->oy;
   float R = width * 0.5f, dx = x1 - x0, dy = y1 - y0, L2 = dx * dx + dy * dy;
   int ya = (int)floorf((y0 < y1 ? y0 : y1) - R - 1), yb = (int)ceilf((y0 > y1 ? y0 : y1) + R + 1);
@@ -373,6 +377,7 @@ static int ar_join(int c) {
 static int is_mark(int c) { return (c >= 0x64B && c <= 0x65F) || c == 0x670 || (c >= 0x591 && c <= 0x5C7); }
 static int is_rtl(int c) { return (c >= 0x590 && c <= 0x8FF) || (c >= 0xFB1D && c <= 0xFEFC); }
 
+static int bidi_visual(const int *in, int n, int *out, int cap);
 static int shape_visual(const char *s, int *out, int cap) {
   int cp[512], n = 0;
   while (*s && n < 512) cp[n++] = utf8_next(&s);
@@ -397,28 +402,115 @@ static int shape_visual(const char *s, int *out, int cap) {
     int f = AR_FORMS[c - 0x621];
     sh[m++] = prev && next ? f + 3 : prev ? f + 1 : next ? f + 2 : f;
   }
-  /* visual order: reverse every right-to-left run (spaces between RTL letters
-   * belong to the run), keeping each base letter ahead of its marks */
-  int k = 0;
-  for (int i = 0; i < m;) {
-    if (!is_rtl(sh[i])) { if (k < cap) out[k++] = sh[i]; i++; continue; }
+  return bidi_visual(sh, m, out, cap);
+}
+
+/* ------------------------------------------------ bidirectional order
+ * A compact form of the Unicode Bidi Algorithm for one line: the paragraph
+ * takes the direction of its first strong letter; numbers (with their signs,
+ * separators and %) stay left-to-right; spaces and punctuation take the
+ * direction around them, or the paragraph's; runs are reversed level by
+ * level (L2) and brackets mirror in right-to-left runs. Marks travel with
+ * their base letter. */
+enum { BD_L, BD_R, BD_EN, BD_N };
+static int bd_class(int c) {
+  if (c == 0x200E) return BD_L; /* LRM / RLM: invisible direction marks */
+  if (c == 0x200F) return BD_R;
+  if (is_rtl(c)) return (c >= 0x660 && c <= 0x669) || (c >= 0x6F0 && c <= 0x6F9) ? BD_EN : BD_R;
+  if (c >= '0' && c <= '9') return BD_EN;
+  if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= 0xC0 && c < 0x590 && c != 0xD7 && c != 0xF7)) return BD_L;
+  if (c < 0x80 || (c >= 0x2000 && c <= 0x2BFF) || c == 0xB7 || c == 0xA0 || c == 0xD7 || c == 0xF7 || c == 0xAB || c == 0xBB ||
+      c == 0xB0 || c == 0x60C || c == 0x61B || c == 0x61F)
+    return BD_N;
+  return BD_L; /* CJK, emoji, symbols from other scripts: strong left-to-right */
+}
+static int bd_numsep(int c) { return c == '.' || c == ',' || c == ':' || c == '/' || c == '+' || c == '-' || c == '%' || c == 0x2212; }
+static int bd_mirror(int c) {
+  switch (c) {
+    case '(': return ')'; case ')': return '(';
+    case '[': return ']'; case ']': return '[';
+    case '{': return '}'; case '}': return '{';
+    case '<': return '>'; case '>': return '<';
+    case 0xAB: return 0xBB; case 0xBB: return 0xAB;
+    case 0x2039: return 0x203A; case 0x203A: return 0x2039;
+  }
+  return c;
+}
+
+int text_is_rtl(const char *s) {
+  while (*s) {
+    int k = bd_class(utf8_next(&s));
+    if (k == BD_R) return 1;
+    if (k == BD_L) return 0;
+  }
+  return 0;
+}
+
+static int bidi_force_rtl; /* Arabic interface: a line with any Arabic reads right to left */
+static int bidi_visual(const int *in, int n, int *out, int cap) {
+  if (n > 512) n = 512;
+  signed char cls[512], lev[512];
+  int base = -1;
+  for (int i = 0; i < n; i++) {
+    cls[i] = is_mark(in[i]) ? (i ? cls[i - 1] : BD_N) : bd_class(in[i]);
+    if (base < 0 && (cls[i] == BD_L || cls[i] == BD_R)) base = cls[i] == BD_R;
+  }
+  if (base < 0) base = 0;
+  if (bidi_force_rtl) base = 1;
+  /* separators and signs inside or next to a number belong to it */
+  for (int i = 0; i < n; i++) {
+    if (cls[i] != BD_N || !bd_numsep(in[i])) continue;
+    int before = i && cls[i - 1] == BD_EN, after = i + 1 < n && cls[i + 1] == BD_EN;
+    if ((before && after) || ((in[i] == '%') && before) || ((in[i] == '+' || in[i] == '-' || in[i] == 0x2212) && after && !before))
+      cls[i] = BD_EN;
+  }
+  /* W7: a number after left-to-right letters is just left-to-right */
+  for (int i = 0, last = base ? BD_R : BD_L; i < n; i++) {
+    if (cls[i] == BD_L || cls[i] == BD_R) last = cls[i];
+    else if (cls[i] == BD_EN && last == BD_L) cls[i] = BD_L;
+  }
+  /* N1/N2: neutrals between two of the same direction take it (numbers count as R), else the paragraph's */
+  for (int i = 0; i < n;) {
+    if (cls[i] != BD_N) { i++; continue; }
     int e = i;
-    while (e < m) {
-      if (is_rtl(sh[e])) { e++; continue; }
-      int t = e;
-      while (t < m && (sh[t] == ' ' || (sh[t] >= '0' && sh[t] <= '9') || sh[t] == '.' || sh[t] == ',')) t++;
-      if (t < m && t > e && is_rtl(sh[t])) { e = t; continue; }
-      break;
-    }
-    /* emit clusters from the end of the run */
-    int r = e;
-    while (r > i) {
-      int b = r - 1;
-      while (b > i && is_mark(sh[b])) b--;
-      for (int x = b; x < r && k < cap; x++) out[k++] = sh[x];
-      r = b;
-    }
+    while (e < n && cls[e] == BD_N) e++;
+    int a = i ? (cls[i - 1] == BD_L ? BD_L : BD_R) : (base ? BD_R : BD_L);
+    int b = e < n ? (cls[e] == BD_L ? BD_L : BD_R) : (base ? BD_R : BD_L);
+    int d = a == b ? a : (base ? BD_R : BD_L);
+    for (int k = i; k < e; k++) cls[k] = d;
     i = e;
+  }
+  int maxl = 0, minodd = 99;
+  for (int i = 0; i < n; i++) {
+    int l = base ? (cls[i] == BD_R ? 1 : 2) : (cls[i] == BD_L ? 0 : cls[i] == BD_R ? 1 : 2);
+    /* trailing spaces sit at the paragraph level */
+    lev[i] = l;
+    if (l > maxl) maxl = l;
+    if ((l & 1) && l < minodd) minodd = l;
+  }
+  for (int i = n - 1; i >= 0 && in[i] == ' '; i--) lev[i] = base;
+  if (minodd == 99) minodd = maxl ? 1 : 1;
+  /* L2 on clusters: a base letter and its marks move together */
+  int cl[512], ncl = 0;
+  for (int i = 0; i < n; i++) if (!is_mark(in[i]) || !i) cl[ncl++] = i;
+  for (int L = maxl; L >= minodd && L > 0; L--) {
+    for (int a = 0; a < ncl;) {
+      if (lev[cl[a]] < L) { a++; continue; }
+      int b = a;
+      while (b < ncl && lev[cl[b]] >= L) b++;
+      for (int x = a, y = b - 1; x < y; x++, y--) { int t = cl[x]; cl[x] = cl[y]; cl[y] = t; }
+      a = b;
+    }
+  }
+  int k = 0;
+  for (int c = 0; c < ncl; c++) {
+    int i = cl[c], e = i + 1;
+    while (e < n && is_mark(in[e])) e++;
+    int ch = in[i];
+    if (ch == 0x200E || ch == 0x200F) continue;
+    if (lev[i] & 1) ch = bd_mirror(ch);
+    if (k < cap) out[k++] = ch;
+    for (int x = i + 1; x < e && k < cap; x++) out[k++] = in[x];
   }
   return k;
 }
@@ -431,6 +523,10 @@ static int has_rtl(const char *s) {
 
 static glyph_t *glyph(int slot, float px, int ch);
 int text_width(int slot, float px, const char *s) {
+  if (gfx_tr) s = gfx_tr(s);
+  return text_width_raw(slot, px, s);
+}
+int text_width_raw(int slot, float px, const char *s) {
   if (!fonts[slot].ok) return 0;
   int w = 0;
   if (has_rtl(s)) {
@@ -483,20 +579,34 @@ int font_ascent(int slot, float px) {
 }
 
 static int text_(fb_t *fb, int slot, float px, int x, int y, const char *s, uint32_t c, int alpha);
-int text(fb_t *fb, int slot, float px, int x, int y, const char *s, uint32_t c, int alpha) {
-  if (!prof_on) return text_(fb, slot, px, x, y, s, c, alpha);
+const char *(*gfx_tr)(const char *);
+static int text_m(fb_t *fb, int slot, float px, int x, int y, const char *s, uint32_t c, int alpha) {
+  if (!fb->mirror) return text_(fb, slot, px, x, y, s, c, alpha);
+  /* right-to-left layout: the run ends where a left-to-right one would start */
+  int w = text_width_raw(slot, px, s);
+  bidi_force_rtl = 1;
+  text_(fb, slot, px, fb->w - x - w - 2 * fb->ox, y, s, c, alpha);
+  bidi_force_rtl = 0;
+  return x + w;
+}
+int text_raw(fb_t *fb, int slot, float px, int x, int y, const char *s, uint32_t c, int alpha) {
+  if (!prof_on) return text_m(fb, slot, px, x, y, s, c, alpha);
   uint32_t t0 = us_now();
-  int r = text_(fb, slot, px, x, y, s, c, alpha);
+  int r = text_m(fb, slot, px, x, y, s, c, alpha);
   prof_text += us_now() - t0;
   return r;
 }
+int text(fb_t *fb, int slot, float px, int x, int y, const char *s, uint32_t c, int alpha) {
+  if (gfx_tr) s = gfx_tr(s);
+  return text_raw(fb, slot, px, x, y, s, c, alpha);
+}
 static int text_(fb_t *fb, int slot, float px, int x, int y, const char *s, uint32_t c, int alpha) {
   if (!fonts[slot].ok) return x;
-  if (alpha <= 0) return x + text_width(slot, px, s);
+  if (alpha <= 0) return x + text_width_raw(slot, px, s);
   int base = y + font_ascent(slot, px) + fb->oy;
   int pen = x + fb->ox;
   /* a line wholly above or below the clip draws nothing */
-  if (y + fb->oy + (int)(px * 1.5f) < fb->cy0 || y + fb->oy - (int)(px * 0.5f) >= fb->cy1) return x + text_width(slot, px, s);
+  if (y + fb->oy + (int)(px * 1.5f) < fb->cy0 || y + fb->oy - (int)(px * 0.5f) >= fb->cy1) return x + text_width_raw(slot, px, s);
   int vis[512], nv = -1, vi = 0;
   if (has_rtl(s)) nv = shape_visual(s, vis, 512);
   while (nv >= 0 ? vi < nv : *s != 0) {
@@ -556,7 +666,8 @@ static int text_old(fb_t *fb, int slot, float px, int x, int y, const char *s, u
 }
 
 void text_center(fb_t *fb, int slot, float px, int y, const char *s, uint32_t c, int alpha) {
-  text(fb, slot, px, (fb->w - text_width(slot, px, s)) / 2, y, s, c, alpha);
+  if (gfx_tr) s = gfx_tr(s);
+  text_raw(fb, slot, px, (fb->w - text_width_raw(slot, px, s)) / 2, y, s, c, alpha);
 }
 
 /* ------------------------------------------------------------ surfaces */
@@ -578,6 +689,7 @@ void surf_free(fb_t *s) {
 }
 
 void blit(fb_t *dst, const fb_t *src, int sx, int sy, int dx, int dy, int w, int h) {
+  FB_MX(dst, dx, w); /* the picture itself is not flipped: it is already a picture of the screen */
   dx += dst->ox;
   dy += dst->oy;
   /* clip against the source */
@@ -604,6 +716,7 @@ void hgrad3(fb_t *fb, int x, int y, int w, int h, uint32_t c0, uint32_t c1, uint
     int t = i * 510 / (w - 1);
     row[i] = t < 255 ? mix(c0, c1, t) : mix(c1, c2, t - 255);
   }
+  FB_MX(fb, x, w);
   int X = x + fb->ox, Y = y + fb->oy;
   for (int j = 0; j < h; j++) {
     int yy = Y + j;

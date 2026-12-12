@@ -6,6 +6,7 @@
 #include <string.h>
 
 #include "apps.h"
+#include "i18n.h"
 #include "hid.h"
 #include "unidb.h"
 
@@ -80,7 +81,7 @@ static void s_draw(void) {
   app_header("Symbols");
   int W = U.fb.w;
   char ph[48];
-  snprintf(ph, sizeof ph, "Search %d symbols", UDB_N);
+  snprintf(ph, sizeof ph, tr("Search %d symbols"), UDB_N);
   ui_field(ui_id("sy-q", 0), (rect_t){12, 104, W - 24, 48}, query, sizeof query, ph, 0);
   refilter();
 
@@ -94,7 +95,7 @@ static void s_draw(void) {
     if (ui_button(ui_id("sy-cat", 0), (rect_t){70, by, W - 140, 44}, lb, B_NORMAL)) picker = !picker;
   } else {
     char lb[48];
-    snprintf(lb, sizeof lb, nres == 1 ? "1 match" : "%d matches", nres);
+    snprintf(lb, sizeof lb, nres == 1 ? tr("1 match") : tr("%d matches"), nres);
     text_center(&U.fb, F_UI, 18, by + 12, lb, C_MUTED, 255);
   }
   refilter();

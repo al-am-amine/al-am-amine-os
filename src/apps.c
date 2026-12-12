@@ -1,5 +1,6 @@
 /* Built-in apps. Each app draws into app_body() below its header. */
 #include "apps.h"
+#include "i18n.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -119,7 +120,7 @@ static void sys_draw(void) {
     if (h > 0) rect_a(&U.fb, g.x + i * g.w / HIST, g.y + g.h - 8 - h, bw, h, v > 80 ? C_WARN : C_ACC, 170);
   }
   char s[96];
-  snprintf(s, sizeof s, "CPU %.0f%%", cpu_hist[(cpu_pos - 1 + HIST) % HIST]);
+  snprintf(s, sizeof s, tr("CPU %.0f%%"), cpu_hist[(cpu_pos - 1 + HIST) % HIST]);
   text(&U.fb, F_UI, 20, g.x + 12, g.y + 8, s, C_TEXT, 255);
   y += 136;
 
@@ -128,7 +129,7 @@ static void sys_draw(void) {
   int freq = read_int("/sys/devices/system/cpu/cpu0/cpufreq/scaling_cur_freq", 0) / 1000;
   char gov[32];
   read_str("/sys/devices/system/cpu/cpu0/cpufreq/scaling_governor", gov, sizeof gov);
-  snprintf(s, sizeof s, "%d MHz  %s", freq, gov);
+  snprintf(s, sizeof s, tr("%d MHz  %s"), freq, gov);
   kv(&y, "Processor", s);
   FILE *mf = fopen("/proc/meminfo", "r");
   long total = 0, avail = 0, v;
@@ -138,7 +139,7 @@ static void sys_draw(void) {
     if (!strcmp(key, "MemFree:") || !strcmp(key, "Cached:") || !strcmp(key, "Buffers:")) avail += v;
   }
   if (mf) fclose(mf);
-  snprintf(s, sizeof s, "%ld / %ld MB free", avail / 1024, total / 1024);
+  snprintf(s, sizeof s, tr("%ld / %ld MB free"), avail / 1024, total / 1024);
   kv(&y, "Memory", s);
   /* memory bar */
   rrect(&U.fb, 20, y - 4, U.fb.w - 40, 8, 4, C_CARD2, 255);
@@ -149,19 +150,19 @@ static void sys_draw(void) {
   int temp = read_int("/sys/class/power_supply/battery/temp", 0);              /* 0.1 C */
   char st[32];
   read_str("/sys/class/power_supply/battery/status", st, sizeof st);
-  snprintf(s, sizeof s, "%d%%  %s", cap, st);
+  snprintf(s, sizeof s, "%d%%  %s", cap, tr(st));
   kv(&y, "Battery", s);
   if (mv) {
     snprintf(s, sizeof s, "%d mV  %.1f C", mv, temp / 10.0);
     kv(&y, "Cell", s);
   }
-  snprintf(s, sizeof s, "%ldh %02ldm", si.uptime / 3600, si.uptime / 60 % 60);
+  snprintf(s, sizeof s, tr("%ldh %02ldm"), si.uptime / 3600, si.uptime / 60 % 60);
   kv(&y, "Uptime", s);
   snprintf(s, sizeof s, "%d", si.procs);
   kv(&y, "Processes", s);
   struct statfs fs;
   if (statfs("/data", &fs) == 0) {
-    snprintf(s, sizeof s, "%llu MB free", (unsigned long long)fs.f_bavail * fs.f_bsize >> 20);
+    snprintf(s, sizeof s, tr("%llu MB free"), (unsigned long long)fs.f_bavail * fs.f_bsize >> 20);
     kv(&y, "Storage", s);
   }
   /* no load average: two idle modem kernel threads always add 2 to it on this phone */
@@ -213,7 +214,7 @@ static void about_draw(void) {
   y += 50;
   char s[128], k[128];
   read_str("/proc/sys/kernel/osrelease", k, sizeof k);
-  snprintf(s, sizeof s, "kernel %s", k);
+  snprintf(s, sizeof s, tr("kernel %s"), k);
   text_center(&U.fb, F_MONO, 16, y, s, C_MUTED, 255);
   y += 26;
   text_center(&U.fb, F_MONO, 16, y, "SC6820i · Cortex-A5 1GHz · Mali-400", C_MUTED, 255);

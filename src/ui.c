@@ -1,4 +1,5 @@
 #include "ui.h"
+#include "i18n.h"
 #include "unidb.h"
 #include "icons.h"
 #include "settings.h"
@@ -268,7 +269,25 @@ void ui_begin(void) {
   U.kb_enter = kb_enter_next;
   kb_enter_next = 0;
   clip_reset(&U.fb);
+  ui_rtl(ui_lang == LANG_AR);
 }
+
+/* Right-to-left: the layout is mirrored at the drawing layer (gfx) and the
+ * pointer is mirrored here, so every widget keeps its left-to-right logic.
+ * Input arrives in screen coordinates; ui_end() returns to them. */
+static int pts_mirrored;
+static void flip_points(void) {
+  int W = U.fb.w;
+  U.px = W - U.px; U.sx = W - U.sx;
+  for (int k = 0; k < 5; k++) { U.fx[k] = W - U.fx[k]; U.fsx[k] = W - U.fsx[k]; }
+  for (int i = 0; i < U.ntap && i < 8; i++) { U.tap[i].x = W - U.tap[i].x; U.tap[i].sx = W - U.tap[i].sx; }
+}
+void ui_rtl(int on) {
+  on = !!on;
+  if (on != pts_mirrored) { flip_points(); pts_mirrored = on; }
+  U.fb.mirror = on;
+}
+int ui_rtl_now(void) { return U.fb.mirror; }
 
 unsigned ui_id(const char *s, int n) {
   unsigned h = 2166136261u ^ (unsigned)n * 16777619u;
@@ -337,11 +356,18 @@ int ui_button(unsigned id, rect_t r, const char *label, int style) {
   }
   uint32_t tc = style == B_DANGER ? C_BAD : style == B_ACCENT ? rgb(4, 14, 30) : C_TEXT;
   float px = r.h >= 44 ? 19 : 17;
-  if (style == B_LIST) {
+  /* a label that starts with \x01 is a name to keep as written (PC key names) */
+  int raw = label[0] == '\x01';
+  if (raw) label++;
+  if (raw) {
+    int tw = text_width_raw(F_UI, px, label);
+    text_raw(&U.fb, F_UI, px, style == B_LIST ? r.x + 16 : r.x + (r.w - tw) / 2, r.y + (r.h - (int)(px * 1.2f)) / 2, label, tc, 255);
+  } else if (style == B_LIST) {
     text(&U.fb, F_UI, px, r.x + 16, r.y + (r.h - (int)(px * 1.2f)) / 2, label, tc, 255);
   } else if (!strcmp(label, "‹")) { /* back chevron: drawn, not a glyph */
     icon_draw(&U.fb, IC_BACK, r.x + r.w / 2, r.y + r.h / 2, 24, C_TEXT, 255);
   } else {
+    if (U.fb.mirror && !strcmp(label, "›")) label = "‹"; /* "next" points the reading way */
     int tw = text_width(F_UI, px, label);
     text(&U.fb, F_UI, px, r.x + (r.w - tw) / 2, r.y + (r.h - (int)(px * 1.2f)) / 2, label, tc, 255);
   }
@@ -401,6 +427,7 @@ int ui_segmented(unsigned id, rect_t r, const char **labels, int n, int cur) {
 
 /* grouped section: small caps title above a rounded card of rows */
 void ui_section_title(int x, int y, const char *t) {
+  t = tr(t); /* translate first: an upper-cased English title is no longer in the catalogue */
   char up[64];
   int i = 0;
   for (; t[i] && i < 63; i++) up[i] = t[i] >= 'a' && t[i] <= 'z' ? t[i] - 32 : t[i];
@@ -602,6 +629,7 @@ static uint32_t str_hash(const char *s) {
 }
 
 int ui_wrap(int x, int y, int w, const char *s, float px, uint32_t c, int font) {
+  s = tr(s); /* translate the whole text before it is cut into lines */
   int lh = (int)(px * 1.35f), size = (int)(px * 4);
   uint32_t h = str_hash(s);
   int slot = -1;
@@ -616,12 +644,29 @@ int ui_wrap(int x, int y, int w, const char *s, float px, uint32_t c, int font) 
       /* grow the line glyph by glyph, adding widths instead of re-measuring */
       int len = 0, last_space = -1, width = 0;
       char ch[8];
+      int shaped = 0; /* Arabic letters change width when joined: measure whole words */
+      for (const unsigned char *q = (const unsigned char *)p; *q && *q != '\n'; q++) if (*q >= 0xD8 && *q <= 0xDB) { shaped = 1; break; }
+      if (shaped) {
+        char buf[512];
+        while (p[len] && p[len] != '\n') {
+          int e = len;
+          while (p[e] == ' ') e++;
+          while (p[e] && p[e] != ' ' && p[e] != '\n') e++;
+          int n = e < (int)sizeof buf ? e : (int)sizeof buf - 1;
+          memcpy(buf, p, n); buf[n] = 0;
+          if (text_width_raw(font, px, buf) > w && len > 0) break;
+          if (p[len] == ' ') last_space = len;
+          else if (len) last_space = len;
+          len = e;
+        }
+        if (!p[len] || p[len] == '\n') last_space = -1;
+      } else
       while (p[len] && p[len] != '\n') {
         int cl = 1;
         unsigned char b0 = (unsigned char)p[len];
         if (b0 >= 0xF0) cl = 4; else if (b0 >= 0xE0) cl = 3; else if (b0 >= 0xC0) cl = 2;
         memcpy(ch, p + len, cl); ch[cl] = 0;
-        int cw = text_width(font, px, ch);
+        int cw = text_width_raw(font, px, ch);
         if (width + cw > w && len > 0) break;
         if (p[len] == ' ') last_space = len;
         width += cw;
@@ -648,7 +693,7 @@ int ui_wrap(int x, int y, int w, const char *s, float px, uint32_t c, int font) 
       if (n > (int)sizeof line - 1) n = sizeof line - 1;
       memcpy(line, s + from, n);
       line[n] = 0;
-      text(&U.fb, font, px, x, yy, line, c, 255);
+      text_raw(&U.fb, font, px, x, yy, line, c, 255);
     }
     yy += lh;
     from = to;
@@ -1058,8 +1103,12 @@ void ui_end(void) {
   if (U.pressed && U.focus && !over_kb() && U.active == 0) {
     /* field handled its own press; if no field claimed it this frame, drop focus */
   }
+  /* the keyboard keeps its physical layout in every language */
+  ui_rtl(0);
   keyboard();
+  ui_rtl(ui_lang == LANG_AR);
   ui_toast_draw();
+  ui_rtl(0); /* input and screenshots work in screen coordinates */
   if (U.released) { U.active = 0; U.scroll_owner = 0; }
   U.pressed = U.released = 0;
   U.ntap = 0;

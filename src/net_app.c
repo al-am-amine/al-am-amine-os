@@ -7,6 +7,7 @@
 #include <unistd.h>
 
 #include "apps.h"
+#include "i18n.h"
 #include "settings.h"
 #include "wifi.h"
 
@@ -274,12 +275,12 @@ static void net_draw(void) {
   if (ap_on) {
     text(&U.fb, F_UI, 16, 30, y + 14, "HOTSPOT", C_ACC, 255);
     text(&U.fb, F_UI, 22, 30, y + 36, S.ap_ssid, C_TEXT, 255);
-    snprintf(sub, sizeof sub, "192.168.43.1  %d device%s", ap_clients, ap_clients == 1 ? "" : "s");
+    snprintf(sub, sizeof sub, tr("192.168.43.1  ·  %d connected"), ap_clients);
     text(&U.fb, F_MONO, 16, 30, y + 66, sub, C_GOOD, 255);
   } else {
     text(&U.fb, F_UI, 16, 30, y + 14, "WI-FI", C_BLUE, 255);
     text(&U.fb, F_UI, 22, 30, y + 36, !on ? "Off" : conn ? ssid : state[0] ? state : "Starting", C_TEXT, 255);
-    snprintf(sub, sizeof sub, "%s", ip[0] ? ip : m2[0] ? m2 : on ? "not connected" : "tap to turn on");
+    snprintf(sub, sizeof sub, "%s", ip[0] ? ip : m2[0] ? m2 : on ? tr("not connected") : tr("tap to turn on"));
     text(&U.fb, F_MONO, 16, 30, y + 66, sub, ip[0] ? C_GOOD : C_MUTED, 255);
   }
   int live = on || ap_on;
@@ -301,7 +302,7 @@ static void net_draw(void) {
       }
       text(&U.fb, F_UI, 20, 30, y + 10, v[i].ssid, isconn ? C_GOOD : C_TEXT, 255);
       char d[48];
-      snprintf(d, sizeof d, "%s%s  %d dBm  %s", isconn ? "connected  " : "", v[i].secure ? "secured" : "open", v[i].level,
+      snprintf(d, sizeof d, tr("%s%s  %d dBm  %s"), isconn ? tr("connected  ") : "", v[i].secure ? tr("secured") : tr("open"), v[i].level,
                v[i].freq > 4000 ? "5 GHz" : "2.4 GHz");
       text(&U.fb, F_UI, 15, 30, y + 34, d, C_MUTED, 255);
       bars(W - 56, y + 20, v[i].level, isconn ? C_GOOD : C_BLUE);

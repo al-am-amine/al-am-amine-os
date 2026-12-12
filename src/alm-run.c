@@ -4,6 +4,8 @@
  *     it as ANDROID_SOCKET_NAME=<fd>, like init's "socket" option.
  * -d  detach: new session, ignore SIGHUP, survive the adb shell that started it.
  * -l  send stdout/stderr to LOG (default /dev/null when detached).
+ * -r  respawn: start the program again whenever it exits (2 s apart, backing
+ *     off to 60 s if it keeps dying at once); each exit is logged with its cause.
  * -g  supplementary groups, e.g. 1002,3001,3002 (Android "paranoid network"
  *     only lets net_bt_admin/net_bt/inet members open those sockets). */
 #include <fcntl.h>
@@ -16,6 +18,8 @@
 #include <sys/syscall.h>
 #include <grp.h>
 #include <sys/un.h>
+#include <sys/wait.h>
+#include <time.h>
 #include <unistd.h>
 
 static int mksock(const char *spec) {
@@ -45,10 +49,11 @@ static int mksock(const char *spec) {
 }
 
 int main(int argc, char **argv) {
-  int detach = 0, i = 1;
+  int detach = 0, respawn = 0, i = 1;
   const char *log = 0;
   for (; i < argc && strcmp(argv[i], "--"); i++) {
     if (!strcmp(argv[i], "-d")) detach = 1;
+    else if (!strcmp(argv[i], "-r")) respawn = 1;
     else if (!strcmp(argv[i], "-l") && i + 1 < argc) log = argv[++i];
     else if (!strcmp(argv[i], "-g") && i + 1 < argc) {
       gid_t g[16];
@@ -79,6 +84,21 @@ int main(int argc, char **argv) {
   setenv("LD_LIBRARY_PATH", "/system/lib", 0);
   setenv("ANDROID_ROOT", "/system", 0);
   setenv("ANDROID_DATA", "/data", 0);
+  for (int delay = 2; respawn;) { /* supervisor: the parent watches, a child runs */
+    time_t t0 = time(0);
+    pid_t pid = fork();
+    if (pid == 0) break;
+    if (pid < 0) { sleep(5); continue; }
+    int st = 0;
+    while (waitpid(pid, &st, 0) < 0) {}
+    time_t now = time(0);
+    char ts[16];
+    strftime(ts, sizeof ts, "%H:%M:%S", localtime(&now));
+    if (WIFSIGNALED(st)) fprintf(stderr, "%s alm-run: %s killed by signal %d, restarting\n", ts, argv[i + 1], WTERMSIG(st));
+    else fprintf(stderr, "%s alm-run: %s exited with %d, restarting\n", ts, argv[i + 1], WEXITSTATUS(st));
+    delay = now - t0 > 30 ? 2 : delay * 2 > 60 ? 60 : delay * 2; /* a crash loop backs off */
+    sleep(delay);
+  }
   execv(argv[i + 1], argv + i + 1);
   perror(argv[i + 1]);
   return 127;

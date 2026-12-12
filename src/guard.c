@@ -7,6 +7,7 @@
  *   alert_to = https://ntfy.sh/<secret-topic>   (or any webhook URL: POST body = text)
  *   alert_to = tg:<bot token>:<chat id>        (Telegram bot message) */
 #include "guard.h"
+#include "i18n.h"
 
 #include <dirent.h>
 #include <errno.h>
@@ -257,7 +258,7 @@ static void flush_queue(void) {
       struct tm tm;
       localtime_r(&now, &tm);
       char s[64];
-      strftime(s, sizeof s, "Last alert delivered at %H:%M", &tm);
+      strftime(s, sizeof s, tr("Last alert delivered at %H:%M"), &tm);
       set_status(s);
     } else {
       set_status(rc == -2 ? "Alert address not understood" : "Delivery failed, retrying");

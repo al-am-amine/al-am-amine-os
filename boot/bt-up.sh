@@ -29,9 +29,21 @@ sleep 1
 for c in /data/misc/bluetoothd/*/config; do
   [ -f "$c" ] && busybox sed -i 's/^name .*/name AL-AM-AMINE/' "$c"
 done
-$R -d -g $BTGRP -l $L -s bluetooth:0666 -s dbus_bluetooth:0666 -- /system/bin/bluetoothd -n
+# bluetoothd's own configuration, corrected without touching /system:
+#  - DiscoverableTimeout 0: it used to hide the phone two minutes after boot
+#  - the class of a keyboard that is also a speaker, not of a phone
+#  - Disable its audio/input plugins: AL-AM-AMINE has its own A2DP sink (alm-audio)
+#    and HID keyboard (pocket-hidd); bluetoothd's versions announced an "Audio
+#    Source" and fought over the same L2CAP channels, so phones and Windows saw
+#    a confused device and offered no speaker.
+C=/tmp/alm/bt-main.conf
+busybox sed -e 's/^DiscoverableTimeout.*/DiscoverableTimeout = 0/' -e 's/^Class.*/Class = 0x240540/' \
+            -e 's/^Name.*/Name = AL-AM-AMINE/' /system/etc/bluetooth/main.conf > $C
+busybox grep -q " /system/etc/bluetooth/main.conf " /proc/mounts || busybox mount -o bind $C /system/etc/bluetooth/main.conf
+$R -d -g $BTGRP -l $L -s bluetooth:0666 -s dbus_bluetooth:0666 -- /system/bin/bluetoothd -n -P audio,input
 sleep 3
-$R -d -l /data/pocket/hidd.log -- /data/pocket/pocket-hidd
+# -r: the keyboard service comes back by itself if it ever stops
+$R -d -r -l /data/pocket/hidd.log -- /data/pocket/pocket-hidd
 sleep 1
 /data/alm/bin/alm-hci name AL-AM-AMINE >> $L
 # visibility from Settings: 3 = visible + connectable, 2 = connectable only (paired PCs)

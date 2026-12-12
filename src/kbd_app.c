@@ -7,6 +7,7 @@
 #include <unistd.h>
 
 #include "apps.h"
+#include "i18n.h"
 #include "hid.h"
 #include "../third_party/monocypher/monocypher.h"
 
@@ -113,7 +114,7 @@ static void kb_draw(void) {
   text(&U.fb, F_UI, 22, 58, y + 18,
        connected == 1 ? "Connected" : connected == -2 ? "Service off" : connected == 0 ? "Not connected" : "Checking...", C_TEXT, 255);
   char sub[64];
-  snprintf(sub, sizeof sub, "%s   AL-AM-AMINE", connected == 1 ? host : strcmp(host, "-") ? host : "no computer yet");
+  snprintf(sub, sizeof sub, "%s   AL-AM-AMINE", connected == 1 ? host : strcmp(host, "-") ? host : tr("no computer yet"));
   text(&U.fb, F_MONO, 15, 58, y + 50, sub, C_MUTED, 255);
   y += 104;
 
@@ -187,8 +188,11 @@ static void kb_draw(void) {
   }
 
   /* shortcut grid */
-  static const char *lab[] = {"Esc", "Tab", "Enter", "Bksp", "Up", "Down", "Left", "Right", "Ctrl+C", "Ctrl+V",
-                              "Ctrl+A", "Alt+Tab", "Win", "Win+L", "Home", "End", "F5", "Ctrl+Alt+Del"};
+  /* \x01: the names printed on a PC keyboard stay as they are in every language */
+  static const char *lab[] = {"\x01" "Esc", "\x01" "Tab", "\x01" "Enter", "\x01" "Bksp", "\x01" "Up", "\x01" "Down",
+                              "\x01" "Left", "\x01" "Right", "\x01" "Ctrl+C", "\x01" "Ctrl+V", "\x01" "Ctrl+A",
+                              "\x01" "Alt+Tab", "\x01" "Win", "\x01" "Win+L", "\x01" "Home", "\x01" "End", "\x01" "F5",
+                              "\x01" "Ctrl+Alt+Del"};
   static const char *nm[] = {"ESC", "TAB", "ENTER", "BKSP", "UP", "DOWN", "LEFT", "RIGHT", "CTRL_C", "CTRL_V",
                              "CTRL_A", "ALT_TAB", "WIN", "WIN_L", "HOME", "END", "F5", "CTRL_ALT_DEL"};
   int kbh = ui_kb_height();

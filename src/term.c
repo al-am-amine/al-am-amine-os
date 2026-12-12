@@ -14,6 +14,7 @@
 #include <unistd.h>
 
 #include "apps.h"
+#include "i18n.h"
 #include "settings.h"
 
 #define COLS_MAX 96
@@ -522,6 +523,8 @@ static void term_draw(void) {
   /* while the quick sheet is up, the terminal underneath takes no touches */
   int sp = U.pressed, sr = U.released, sd = U.down;
   if (qc_open) U.pressed = U.released = U.down = 0;
+  /* the terminal is the one place that stays English and left-to-right */
+  ui_rtl(0);
   /* header with title + keyboard toggle */
   rect(&U.fb, 0, 40, U.fb.w, 44, rgb(7, 9, 13));
   if (ui_button(ui_id("t-back", 0), (rect_t){2, 42, 50, 42}, "\xe2\x80\xb9", B_GHOST)) { app_pop(); return; }

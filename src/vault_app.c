@@ -7,6 +7,7 @@
 
 #include "../third_party/monocypher/monocypher.h"
 #include "apps.h"
+#include "i18n.h"
 #include "hid.h"
 #include "icons.h"
 #include "vault.h"
@@ -64,11 +65,11 @@ static void hdr(const char *title) {
 static void type_out(const char *s, const char *what) {
   char r[96];
   if (hid_type(s, r, sizeof r) == 0) {
-    snprintf(msg, sizeof msg, "%s typed", what);
+    snprintf(msg, sizeof msg, tr("%s typed"), what);
     if (sel >= 0) { V.e[sel].uses++; vault_save(); }
   } else if (!strcmp(r, "ERR no-daemon")) snprintf(msg, sizeof msg, "Bluetooth keyboard service is off");
   else if (!strncmp(r, "ERR not-connected", 17)) snprintf(msg, sizeof msg, "No PC connected - pair in Keyboard");
-  else snprintf(msg, sizeof msg, "Typing failed: %s", r);
+  else snprintf(msg, sizeof msg, tr("Typing failed: %s"), r);
   ui_toast(msg);
 }
 
@@ -116,7 +117,7 @@ static void draw_locked(void) {
   int go = ui_field(ui_id("v-master", 0), (rect_t){16, y, U.fb.w - 32, 54}, pw1, sizeof pw1, "Master password", 1);
   y += 70;
   char lbl[48];
-  if (wait > 0) { snprintf(lbl, sizeof lbl, "Wait %ds", wait); ui_wake(1000); }
+  if (wait > 0) { snprintf(lbl, sizeof lbl, tr("Wait %ds"), wait); ui_wake(1000); }
   else snprintf(lbl, sizeof lbl, busy ? "Unlocking…" : "Unlock");
   if ((ui_button(ui_id("v-unlock", 0), (rect_t){16, y, U.fb.w - 32, 52}, lbl, B_ACCENT) || go) && !wait && pw1[0]) busy = 1;
   if (busy == 1) { busy = 2; U.animating = 1; return; }
@@ -175,7 +176,7 @@ static void strength_bar(int x, int y, int w, const char *p) {
   int sw = (w - 3 * 6 - 120) / 4;
   for (int i = 0; i < 4; i++) rrect(&U.fb, x + i * (sw + 6), y + 5, sw, 6, 3, i <= s ? c : C_LINE, 255);
   char l[32];
-  snprintf(l, sizeof l, "%s · %d bits", nm[s], bits);
+  snprintf(l, sizeof l, tr("%s · %d bits"), nm[s], bits);
   text(&U.fb, F_UI, 16, x + 4 * (sw + 6) + 4, y, l, c, 255);
 }
 
@@ -285,7 +286,7 @@ static void draw_detail(void) {
     struct tm tm;
     time_t t = (time_t)e->updated;
     localtime_r(&t, &tm);
-    strftime(sub, sizeof sub, "Updated %d %b %Y", &tm);
+    { char dd[40]; fmt_day_month(dd, sizeof dd, &tm, 1); snprintf(sub, sizeof sub, tr("Updated %s"), dd); }
   } else snprintf(sub, sizeof sub, "%s", kind_label[e->kind]);
   text(&U.fb, F_UI, 17, 104, y + 44, sub, C_MUTED, 255);
   y += 92;

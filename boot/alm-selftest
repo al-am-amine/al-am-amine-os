@@ -61,6 +61,23 @@ if running bluetoothd; then
   st=$(alm-hci 2>/dev/null | $B head -1)
   case "$st" in *UP*RUNNING*) ok "hci0 up: ${st#hci0 }";; *) no "hci0 not up: $st";; esac
   chk "keyboard daemon (pocket-hidd)" "running pocket-hidd"
+  # the keyboard service runs under a supervisor that restarts it
+  sup=0
+  for p in $($B pidof alm-run); do
+    $B tr '\0' ' ' < /proc/$p/cmdline 2>/dev/null | $B grep -q ' -r .*pocket-hidd' && sup=1
+  done
+  [ $sup = 1 ] && ok "keyboard service restarts itself" || wn "keyboard service has no supervisor (restart Bluetooth)"
+  # bluetoothd's own audio/input plugins announce an "Audio Source" and take the
+  # L2CAP channels of alm-audio and pocket-hidd: phones then see no speaker
+  bp=$($B pidof bluetoothd | $B awk '{print $1}')
+  $B tr '\0' ' ' < /proc/$bp/cmdline 2>/dev/null | $B grep -q -- '-P audio,input' \
+    && ok "speaker and keyboard announced once (bluetoothd plugins off)" \
+    || no "bluetoothd runs its own audio/input plugins: restart Bluetooth"
+  if $B grep -q '^bt_visible=1' /data/alm/settings.conf 2>/dev/null; then
+    case "$st" in *ISCAN*) ok "visible to new devices";; *) no "not visible although Settings says visible";; esac
+  else
+    wn "hidden: only paired devices can connect (Settings → Bluetooth)"
+  fi
 else
   wn "Bluetooth is off"
 fi

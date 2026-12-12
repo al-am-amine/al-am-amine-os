@@ -351,12 +351,30 @@ static int hci_cmd(uint16_t ogf, uint16_t ocf, const uint8_t *p, uint8_t plen) {
 static void set_keyboard_class(void) {
   /* major: peripheral (0x05), minor: keyboard (0x40); services: rendering +
    * audio, so phones also offer the phone as a speaker (alm-audio's A2DP sink) */
-  uint8_t c[3] = {0x40, 0x25, 0x24};
+  uint8_t c[3] = {0x40, 0x05, 0x24}; /* 0x240540 (0x25 also set "limited discoverable") */
   hci_cmd(0x03, 0x0024, c, 3);
 }
 
 static void set_discoverable(void) {
   uint8_t v = 0x03; /* inquiry + page scan */
+  hci_cmd(0x03, 0x001a, &v, 1);
+}
+
+/* Settings > Bluetooth > Visible: keep the radio as the owner chose it, whatever
+ * bluetoothd does (its discoverable timeout used to hide the phone after 2 min) */
+static time_t pair_until; /* "Pair new": visible for 3 minutes whatever the setting */
+static void keep_visibility(void) {
+  if (time(0) < pair_until) { set_discoverable(); return; }
+  char buf[4096];
+  int f = open("/data/alm/settings.conf", O_RDONLY);
+  if (f < 0) return;
+  ssize_t n = read(f, buf, sizeof buf - 1);
+  close(f);
+  if (n <= 0) return;
+  buf[n] = 0;
+  const char *p = strstr(buf, "bt_visible=");
+  if (!p || (p != buf && p[-1] != '\n')) return;
+  uint8_t v = p[11] == '1' ? 0x03 : 0x02; /* visible + connectable, or paired computers only */
   hci_cmd(0x03, 0x001a, &v, 1);
 }
 
@@ -657,6 +675,7 @@ static void client_cmd(int c, char *line) {
   } else if (!strcmp(line, "CONNECT")) {
     snprintf(out, sizeof out, do_connect() == 0 ? "OK\n" : "ERR\n");
   } else if (!strcmp(line, "DISCOVERABLE")) {
+    pair_until = time(0) + 180;
     set_keyboard_class();
     set_discoverable();
     snprintf(out, sizeof out, "OK\n");
@@ -708,7 +727,7 @@ int main(int argc, char **argv) {
     int is = -1;
     if (sdp_fd >= 0) { is = n; p[n++] = (struct pollfd){sdp_fd, POLLIN, 0}; }
     int r = poll(p, n, 5000);
-    if (time(0) - last_class > 20) { set_keyboard_class(); last_class = time(0); } /* bluetoothd resets it */
+    if (time(0) - last_class > 20) { set_keyboard_class(); keep_visibility(); last_class = time(0); } /* bluetoothd resets them */
     if (sdp_fd < 0 && time(0) - last_class > 5) register_sdp();
     if (r <= 0) continue;
     if (is >= 0 && (p[is].revents & (POLLIN | POLLHUP | POLLERR))) {

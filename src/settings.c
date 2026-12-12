@@ -11,13 +11,13 @@
 
 #define PATH "/data/alm/settings.conf"
 
-settings_t S = {150, 60, 0, 1, 2, 0, 0, 1, 0, 1, 1, 5, 0, 1, "AL-AM-AMINE", "", ""};
+settings_t S = {150, 60, 0, 1, 2, 0, 0, 1, 0, 1, 1, 5, 0, 1, 0, "AL-AM-AMINE", "", ""};
 
 static struct { const char *k; int *v, lo, hi; } F[] = {
     {"brightness", &S.brightness, 8, 255},  {"screen_off_s", &S.screen_off_s, 10, 1800},
     {"lock_after_s", &S.lock_after_s, 0, 3600}, {"adb", &S.adb, 0, 1}, {"motion", &S.haptic_anim, 0, 2},
     {"wifi", &S.wifi, 0, 1}, {"wifi_mode", &S.wifi_mode, 0, 1}, {"bt", &S.bt, 0, 1},
-    {"bt_visible", &S.bt_visible, 0, 1}, {"term_kali", &S.term_kali, 0, 1},
+    {"bt_visible", &S.bt_visible, 0, 1}, {"term_kali", &S.term_kali, 0, 1}, {"lang", &S.lang, 0, 1},
     {"guard", &S.guard, 0, 1}, {"guard_tries", &S.guard_tries, 3, 10}, {"usb_lock", &S.usb_lock, 0, 1}, {"motion_lock", &S.motion_lock, 0, 1},
 };
 
