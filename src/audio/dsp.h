@@ -11,6 +11,7 @@ typedef struct {
   float bass_db, treble_db; /* shelves at 120 Hz / 8 kHz, -12..+12 */
   float balance;          /* -1 left .. +1 right */
   int crossfeed, mono, muted;
+  int speaker;            /* the built-in speaker plays: protect it (set by the engine, not the user) */
 } dsp_params_t;
 
 void dsp_set(const dsp_params_t *p, unsigned rate);

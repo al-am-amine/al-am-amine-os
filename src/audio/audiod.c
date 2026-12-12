@@ -14,6 +14,7 @@
 #include <poll.h>
 #include <pthread.h>
 #include <sched.h>
+#include <stddef.h>
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -128,7 +129,7 @@ static void from_net(const float *p, int n, int r) { push(p, n, r, "wifi"); } /*
 /* ------------------------------------------------------------ output */
 
 static volatile float peak[2];
-static volatile unsigned xruns;
+static volatile unsigned xruns, starves;
 static volatile int playing, jack, cur_rate;
 
 static void *output(void *a) {
@@ -166,18 +167,46 @@ static void *output(void *a) {
       pcm_close(&o);
       continue;
     }
-    /* clock drift between the source and our DAC: nudge one frame per period */
+    /* Clock drift between the source and our DAC: read one frame more or less
+     * per period, resampled with linear interpolation (dropping or repeating a
+     * frame clicked).
+     * Starving (the source paused or stalled): fade out to silence, wait until
+     * half the buffer is back, fade in. A hard cut, or stretching a few frames
+     * over a whole period, was the crackle. */
     unsigned target = (unsigned)((long long)rate * buffer_ms / 1000);
-    int take = PERIOD;
-    if (have > target * 2 + PERIOD) take = PERIOD + 1;      /* drop one */
-    else if (have < target / 2 && have >= PERIOD) take = PERIOD - 1; /* repeat one */
-    int got = have >= (unsigned)take ? take : (int)have;
-    for (int i = 0; i < PERIOD; i++) {
-      int k = i * got / PERIOD; /* spread the extra/missing frame over the period */
-      if (got <= 0) { buf[i * 2] = buf[i * 2 + 1] = 0; continue; }
-      unsigned j = (rd + k) & (RING - 1);
-      buf[i * 2] = ring[j * 2];
-      buf[i * 2 + 1] = ring[j * 2 + 1];
+    static int starving, fade_in;
+    static float tail[2]; /* last samples played: a fade-out starts from them, never a jump to 0 */
+    int got = 0;
+    if (starving && have >= target / 2 + PERIOD) { starving = 0; fade_in = 1; }
+    if (!starving && have < PERIOD + 2) { starving = 1; starves++; }
+    if (starving) {
+      for (int i = 0; i < PERIOD; i++) {
+        float g = i < 256 ? 1 - i / 256.0f : 0;
+        buf[i * 2] = tail[0] * g;
+        buf[i * 2 + 1] = tail[1] * g;
+      }
+      tail[0] = tail[1] = 0;
+      got = 0;
+    } else {
+      int take = PERIOD;
+      if (have > target * 2 + PERIOD) take = PERIOD + 1;           /* source runs fast */
+      else if (have < target / 2 && have >= PERIOD + 2) take = PERIOD - 1; /* source runs slow */
+      double step = take == PERIOD ? 1.0 : (double)(take - 1) / (PERIOD - 1);
+      for (int i = 0; i < PERIOD; i++) {
+        double pos = i * step;
+        int k = (int)pos;
+        float f = (float)(pos - k);
+        unsigned j0 = (rd + k) & (RING - 1), j1 = (rd + k + 1) & (RING - 1);
+        buf[i * 2] = ring[j0 * 2] + (ring[j1 * 2] - ring[j0 * 2]) * f;
+        buf[i * 2 + 1] = ring[j0 * 2 + 1] + (ring[j1 * 2 + 1] - ring[j0 * 2 + 1]) * f;
+      }
+      if (fade_in) { /* back from silence: 6 ms ramp */
+        for (int i = 0; i < 256; i++) { float g = i / 256.0f; buf[i * 2] *= g; buf[i * 2 + 1] *= g; }
+        fade_in = 0;
+      }
+      got = take;
+      tail[0] = buf[(PERIOD - 1) * 2];
+      tail[1] = buf[(PERIOD - 1) * 2 + 1];
     }
     rd += got;
     int dirty = dsp_dirty;
@@ -206,6 +235,9 @@ static void *output(void *a) {
       routed_level = lv;
     }
     if (om == 1 && !j) p.muted = 1; /* "jack only": the speaker stays silent */
+    p.speaker = !want;
+    static int eff_spk = -1;
+    if (p.speaker != eff_spk) { eff_spk = p.speaker; dirty = 1; } /* protection follows the route */
     static int eff_mute = -1;
     if (p.muted != eff_mute) { eff_mute = p.muted; dirty = 1; } /* the jack moved, not a setting */
     if (dirty) dsp_set(&p, rate);
@@ -219,7 +251,7 @@ static void *output(void *a) {
     peak[1] = pk[1];
     jack = j;
     cur_rate = rate;
-    playing = got > 0;
+    playing = got > 0 || starving;
     if (pcm_write(&o, s16, PERIOD)) { pcm_close(&o); sleep(1); }
     xruns = o.xruns;
   }
@@ -237,11 +269,11 @@ static void status(char *o, int cap) {
   int n = snprintf(o, cap,
                    "playing=%d src=%s rate=%d buf_ms=%u peakL=%.4f peakR=%.4f jack=%d xruns=%u bt=%d bt_peer=%s bt_codec=%s net=%d "
                    "net_from=%s net_fmt=%s vol=%.1f pre=%.1f bass=%.1f treble=%.1f bal=%.2f xfeed=%d mono=%d mute=%d level=%d out=%d "
-                   "buffer=%d net_ip=%s",
+                   "buffer=%d net_ip=%s lost=%u starves=%u",
                    playing, playing ? src_name : "none", cur_rate, ring_rate ? have * 1000 / ring_rate : 0, peak[0], peak[1], jack, xruns,
                    bt_on, a2dp_peer()[0] ? a2dp_peer() : "-", codec, net_on, net_sender()[0] ? net_sender() : "-", nf, P.volume_db,
                    P.preamp_db, P.bass_db, P.treble_db, P.balance, P.crossfeed, P.mono, P.muted, level, out_mode, buffer_ms,
-                   net_ip[0] ? net_ip : "-");
+                   net_ip[0] ? net_ip : "-", a2dp_lost(), starves);
   for (int i = 0; i < EQ_BANDS && n < cap - 16; i++) n += snprintf(o + n, cap - n, " eq%d=%.1f", i, P.eq[i]);
   pthread_mutex_unlock(&pm);
   if (n < cap - 2) { o[n++] = '\n'; o[n] = 0; }
@@ -267,10 +299,26 @@ static void serve(int c) {
   if (write(c, out, strlen(out)) < 0) {}
 }
 
-static void *bt_thread(void *a) { (void)a; a2dp_run(from_bt); return 0; }
-static void *net_thread(void *a) { (void)a; net_run(from_net); return 0; }
+/* the receivers run real-time too (just below the output): on one core, a busy
+ * screen used to delay them until the kernel dropped packets, and the gaps
+ * stitched together crackled */
+static void rt(int prio) { struct sched_param sp = {.sched_priority = prio}; sched_setscheduler(0, SCHED_FIFO, &sp); }
+static void *bt_thread(void *a) { (void)a; rt(18); a2dp_run(from_bt); return 0; }
+static void *net_thread(void *a) { (void)a; rt(18); net_run(from_net); return 0; }
 
 int main(void) {
+  /* one engine only: a second one used to take over the control socket while
+   * the first still held the DAC and the Bluetooth channel. The lock is an
+   * abstract socket, so it disappears with the process, even on a crash. */
+  int lk = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
+  struct sockaddr_un la;
+  memset(&la, 0, sizeof la);
+  la.sun_family = AF_UNIX;
+  memcpy(la.sun_path + 1, "alm-audio", 9);
+  if (lk < 0 || bind(lk, (struct sockaddr *)&la, (socklen_t)(offsetof(struct sockaddr_un, sun_path) + 10))) {
+    fprintf(stderr, "alm-audio: already running\n");
+    return 0;
+  }
   signal(SIGPIPE, SIG_IGN);
   umask(077);
   mkdir("/tmp/alm", 0700);

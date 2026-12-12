@@ -17,7 +17,7 @@ case "$1" in
     bash tools/build.sh ;;
   run)
     "$A" push out/alm-shell /data/local/tmp/alm-shell >/dev/null
-    "$A" shell "su -c 'export PATH=/data/alm/bin:\$PATH; mkdir -p /tmp/alm /data/alm; for p in /proc/[0-9]*; do case \$(cat \$p/cmdline 2>/dev/null) in /data/alm/bin/alm-run*alm-shell*) kill \${p#/proc/};; esac; done; for p in /proc/[0-9]*; do case \$(cat \$p/cmdline 2>/dev/null) in /sbin/alm-splash*|/data/alm/alm-shell*|/sbin/alm-shell*) kill \${p#/proc/};; esac; done; sleep 0.3; cat /data/local/tmp/alm-shell > /data/alm/alm-shell; chmod 755 /data/alm/alm-shell; /data/alm/bin/alm-run -d -r -l /tmp/alm/shell.log -- /data/alm/alm-shell'"
+    "$A" shell "su -c 'export PATH=/data/alm/bin:\$PATH; mkdir -p /tmp/alm /data/alm; for p in /proc/[0-9]*; do case \$(cat \$p/cmdline 2>/dev/null) in alm-run*alm-shell*|/data/alm/bin/alm-run*alm-shell*) kill \${p#/proc/};; esac; done; for p in /proc/[0-9]*; do case \$(cat \$p/cmdline 2>/dev/null) in /sbin/alm-splash*|/data/alm/alm-shell*|/sbin/alm-shell*) kill \${p#/proc/};; esac; done; sleep 0.3; cat /data/local/tmp/alm-shell > /data/alm/alm-shell; chmod 755 /data/alm/alm-shell; ${ALM_TRACE:+ALM_TRACE=1 }/data/alm/bin/alm-run -d -r -l /tmp/alm/shell.log -- /data/alm/alm-shell'"
     sleep 2; "$A" shell "su -c 'export PATH=/data/alm/bin:\$PATH; cat /tmp/alm/shell.log'" ;;
   shot)
     "$A" shell "su -c 'export PATH=/data/alm/bin:\$PATH; rm /tmp/alm/fb.raw 2>/dev/null; touch /tmp/alm/shot'"

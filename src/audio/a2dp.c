@@ -36,6 +36,8 @@ static volatile int streaming;
 static int cfg_rate, cfg_bitpool, cfg_mode, cfg_sub, cfg_blocks;
 
 void a2dp_enable(int on) { enabled = on; }
+static volatile unsigned lost;
+unsigned a2dp_lost(void) { return lost; }
 int a2dp_streaming(void) { return streaming; }
 const char *a2dp_peer(void) { return peer; }
 void a2dp_codec(char *out, int cap) {
@@ -236,6 +238,14 @@ static void on_media(void) {
   ssize_t n = read(media, b, sizeof b);
   if (n <= 0) { close_media(); return; }
   if (n < 13 || (b[0] >> 6) != 2) return;
+  { /* RTP sequence: count packets the radio or a busy CPU lost */
+    static int have_seq;
+    static uint16_t last;
+    uint16_t seq = (uint16_t)(b[2] << 8 | b[3]);
+    if (have_seq) { uint16_t gap = (uint16_t)(seq - last - 1); if (gap && gap < 1000) lost += gap; }
+    last = seq;
+    have_seq = 1;
+  }
   int off = 12 + (b[0] & 0x0f) * 4;
   if (b[0] & 0x10) { /* RTP header extension */
     if (off + 4 > n) return;
@@ -287,7 +297,12 @@ void a2dp_run(a2dp_sink_fn fn) {
           sig_addr = a.bdaddr;
           ba2str(&a.bdaddr, peer);
           logm("connected", peer);
-        } else if (media < 0 && !memcmp(&a.bdaddr, &sig_addr, 6)) media = c;
+        } else if (media < 0 && !memcmp(&a.bdaddr, &sig_addr, 6)) {
+          media = c;
+          /* room for ~1 s of packets in the kernel: a busy moment never drops audio */
+          int rb = 256 * 1024;
+          setsockopt(media, SOL_SOCKET, SO_RCVBUF, &rb, sizeof rb);
+        }
         else close(c); /* one source at a time */
       }
     }

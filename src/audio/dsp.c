@@ -14,9 +14,9 @@ const float EQ_HZ[EQ_BANDS] = {31.25f, 62.5f, 125, 250, 500, 1000, 2000, 4000, 8
 typedef struct { double b0, b1, b2, a1, a2; } bq_t;
 typedef struct { double z1, z2; } bqs_t;
 
-static bq_t eq[EQ_BANDS], lo_shelf, hi_shelf, xf_lp;
-static int eq_on[EQ_BANDS], lo_on, hi_on;
-static bqs_t eq_s[2][EQ_BANDS], lo_s[2], hi_s[2], xf_s[2];
+static bq_t eq[EQ_BANDS], lo_shelf, hi_shelf, xf_lp, spk_hp[2];
+static int eq_on[EQ_BANDS], lo_on, hi_on, spk_on;
+static bqs_t eq_s[2][EQ_BANDS], lo_s[2], hi_s[2], xf_s[2], spk_s[2][2];
 static double gain_now[2] = {0, 0}, lim_env = 0;
 static unsigned rate_now;
 static dsp_params_t cur;
@@ -48,6 +48,10 @@ static void lowpass(bq_t *q, double fs, double f) {
   double w = 2 * M_PI * f / fs, c = cos(w), al = sin(w) / (2 * 0.7071), a0 = 1 + al;
   q->b0 = (1 - c) / 2 / a0; q->b1 = (1 - c) / a0; q->b2 = q->b0; q->a1 = -2 * c / a0; q->a2 = (1 - al) / a0;
 }
+static void highpass(bq_t *q, double fs, double f, double Q) {
+  double w = 2 * M_PI * f / fs, c = cos(w), al = sin(w) / (2 * Q), a0 = 1 + al;
+  q->b0 = (1 + c) / 2 / a0; q->b1 = -(1 + c) / a0; q->b2 = q->b0; q->a1 = -2 * c / a0; q->a2 = (1 - al) / a0;
+}
 static inline double run(const bq_t *q, bqs_t *s, double x) {
   double y = q->b0 * x + s->z1;
   s->z1 = q->b1 * x - q->a1 * y + s->z2;
@@ -73,9 +77,18 @@ void dsp_set(const dsp_params_t *p, unsigned rate) {
   if (lo_on) shelf(&lo_shelf, rate, 120, p->bass_db, 0);
   if (hi_on) shelf(&hi_shelf, rate, 8000, p->treble_db, 1);
   lowpass(&xf_lp, rate, 700);
+  /* Speaker protection: the phone's small speaker cannot move air below
+   * ~200 Hz. Bass sent to it anyway (and the bass shelf boosts exactly that)
+   * only drives the cone to its limits: that is the crackle on every bass
+   * note. A 4th-order Butterworth high-pass at 180 Hz takes it away on the
+   * speaker; headphones keep the full range. */
+  if (p->speaker && !spk_on) memset(spk_s, 0, sizeof spk_s);
+  spk_on = p->speaker;
+  highpass(&spk_hp[0], rate, 180, 0.5412);
+  highpass(&spk_hp[1], rate, 180, 1.3066);
   if (new_rate) {
     memset(eq_s, 0, sizeof eq_s); memset(lo_s, 0, sizeof lo_s); memset(hi_s, 0, sizeof hi_s);
-    memset(xf_s, 0, sizeof xf_s); memset(xf_d, 0, sizeof xf_d);
+    memset(xf_s, 0, sizeof xf_s); memset(xf_d, 0, sizeof xf_d); memset(spk_s, 0, sizeof spk_s);
   }
 }
 
@@ -101,6 +114,7 @@ void dsp_run(const float *in, int16_t *out, int frames, float peak[2]) {
       for (int i = 0; i < EQ_BANDS; i++) if (eq_on[i]) x = run(&eq[i], &eq_s[c][i], x);
       if (lo_on) x = run(&lo_shelf, &lo_s[c], x);
       if (hi_on) x = run(&hi_shelf, &hi_s[c], x);
+      if (spk_on) x = run(&spk_hp[1], &spk_s[c][1], run(&spk_hp[0], &spk_s[c][0], x));
       s[c] = x;
     }
     if (cur.mono) s[0] = s[1] = (s[0] + s[1]) * 0.5;

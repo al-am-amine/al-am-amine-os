@@ -2,6 +2,7 @@
 
 #include <fcntl.h>
 #include <pthread.h>
+#include <sched.h>
 #include <linux/fb.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -37,7 +38,11 @@ void fb_backlight(int level) {
   wr("/sys/class/backlight/panel/brightness", b);
 }
 
-void fb_blank(fb_t *fb, int off) { ioctl(fb->fd, FBIOBLANK, off ? FB_BLANK_POWERDOWN : FB_BLANK_UNBLANK); }
+static int rowh_valid[2]; /* see fb_present: per-row hashes of what each page holds */
+void fb_blank(fb_t *fb, int off) {
+  ioctl(fb->fd, FBIOBLANK, off ? FB_BLANK_POWERDOWN : FB_BLANK_UNBLANK);
+  rowh_valid[0] = rowh_valid[1] = 0; /* never trust the panel memory across a power cycle */
+}
 
 int fb_open(fb_t *fb) {
   memset(fb, 0, sizeof *fb);
@@ -74,6 +79,12 @@ static fb_t *flip_fb;
 
 static void *flip_thread(void *arg) {
   (void)arg;
+  /* real-time: the pan must be issued the moment a frame is ready. At normal
+   * priority it sometimes waited behind other work, missed the panel's slot and
+   * the frame showed 50 ms late: the "jump" in animations. It only sleeps in
+   * the ioctl, so it costs no CPU. */
+  struct sched_param sp = {.sched_priority = 10};
+  sched_setscheduler(0, SCHED_FIFO, &sp);
   struct fb_var_screeninfo v;
   ioctl(flip_fb->fd, FBIOGET_VSCREENINFO, &v);
   for (;;) {
@@ -114,9 +125,23 @@ void fb_present(fb_t *fb) {
   int next = last_page ^ 1;
   pthread_mutex_unlock(&pm);
   uint32_t *dst = fb->mem + (size_t)next * fb->h * fb->stride_px;
-  if (fb->stride_px == fb->w) memcpy(dst, fb->back, (size_t)fb->w * fb->h * 4);
-  else
-    for (int y = 0; y < fb->h; y++) memcpy(dst + (size_t)y * fb->stride_px, fb->back + (size_t)y * fb->w, fb->w * 4);
+  /* Copy only the rows that differ from what this page already holds. The
+   * panel memory is uncached: writing all 1.5 MB took ~7 ms of every frame,
+   * while hashing the (cached) back buffer costs ~1 ms and most frames change
+   * a small part of the screen. */
+  static uint32_t rowh[2][2048];
+  int valid = rowh_valid[next] && fb->h <= 2048;
+  for (int y = 0; y < fb->h; y++) {
+    const uint32_t *row = fb->back + (size_t)y * fb->w;
+    uint32_t h = 2166136261u;
+    for (int x = 0; x < fb->w; x++) h = (h ^ row[x]) * 16777619u; /* every pixel: no change can slip through */
+    if (y < 2048) {
+      if (valid && rowh[next][y] == h) continue;
+      rowh[next][y] = h;
+    }
+    memcpy(dst + (size_t)y * fb->stride_px, row, fb->w * 4);
+  }
+  rowh_valid[next] = fb->h <= 2048;
   pthread_mutex_lock(&pm);
   pending = next;
   last_page = next;

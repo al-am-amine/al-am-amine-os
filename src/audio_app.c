@@ -1,6 +1,7 @@
 /* Audio: the control panel of alm-audio (Bluetooth / Wi-Fi receiver -> jack).
  * The daemon owns the sound; this page only mirrors it. All socket traffic
  * happens on one worker thread, never inside a frame. */
+#include <dirent.h>
 #include <fcntl.h>
 #include <math.h>
 #include <pthread.h>
@@ -49,9 +50,36 @@ static int cmd(const char *c, char *r, int cap) {
 }
 
 /* start the engine if it is not running (called at boot and from this page) */
+#define RUNNER "/data/alm/bin/alm-run"
+
+/* is a supervisor already looking after the engine (it may be between restarts)? */
+static int supervised(void) {
+  DIR *d = opendir("/proc");
+  if (!d) return 0;
+  struct dirent *e;
+  int found = 0;
+  while (!found && (e = readdir(d))) {
+    if (e->d_name[0] < '1' || e->d_name[0] > '9') continue;
+    char p[40], c[256];
+    snprintf(p, sizeof p, "/proc/%s/cmdline", e->d_name);
+    int f = open(p, O_RDONLY | O_CLOEXEC);
+    if (f < 0) continue;
+    ssize_t n = read(f, c, sizeof c - 1);
+    close(f);
+    if (n <= 0) continue;
+    c[n] = 0;
+    const char *b = strrchr(c, '/'); /* argv[0] alone (NUL-terminated) */
+    if (strcmp(b ? b + 1 : c, "alm-run")) continue;
+    for (ssize_t i = 0; i + 9 <= n; i++)
+      if (!memcmp(c + i, "alm-audio", 9)) { found = 1; break; }
+  }
+  closedir(d);
+  return found;
+}
+
 void audio_autostart(void) {
   char r[16];
-  if (cmd("ping\n", r, sizeof r) >= 0 || access(DAEMON, X_OK)) return;
+  if (cmd("ping\n", r, sizeof r) >= 0 || access(DAEMON, X_OK) || supervised()) return;
   pid_t p = fork();
   if (p == 0) {
     if (fork()) _exit(0); /* the grandchild is adopted by init: no zombie, no wait */
@@ -62,6 +90,8 @@ void audio_autostart(void) {
     dup2(1, 2);
     fcntl(1, F_SETFD, 0);
     signal(SIGCHLD, SIG_DFL);
+    /* under the supervisor: the engine comes back by itself if it ever dies */
+    if (!access(RUNNER, X_OK)) execl(RUNNER, RUNNER, "-r", "--", DAEMON, (char *)0);
     execl(DAEMON, DAEMON, (char *)0);
     _exit(1);
   }
