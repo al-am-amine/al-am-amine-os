@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build every on-device program into out/ (static armv7, Android NDK r25+).
+# Build every on-device program into out/ (static armv7, Android NDK r25–r28).
 #   tools/build.sh            all programs
 #   tools/build.sh NAME...    only these (alm-shell alm-audio alm-splash alm-run alm-hci alm-wifi pocket-hidd hidctl)
 #   tools/build.sh check      unit tests for the vault and the audio DSP (native compiler, or the phone)

@@ -16,9 +16,19 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - name: Build every program (static armv7, Android NDK)
+      # NDK r28: newer bionic aborts at start-up on the phone's 3.0 kernel (MADV_WIPEONFORK)
+      - name: Android NDK r28
         run: |
-          export NDK_BIN="$ANDROID_NDK_LATEST_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          NDK=$(ls -d "$ANDROID_HOME"/ndk/28.* 2>/dev/null | sort -V | tail -1)
+          if [ -z "$NDK" ]; then
+            curl -fsSLo ndk.zip https://dl.google.com/android/repository/android-ndk-r28c-linux.zip
+            unzip -q ndk.zip && NDK=$PWD/android-ndk-r28c
+          fi
+          echo "NDK_BIN=$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin" >> "$GITHUB_ENV"
+          echo "using $NDK"
+
+      - name: Build every program (static armv7)
+        run: |
           "$NDK_BIN/clang" --version | head -1
           bash tools/build.sh
 

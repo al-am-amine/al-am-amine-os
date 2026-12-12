@@ -18,7 +18,8 @@ fi
 if [ -z "${NDK_BIN:-}" ]; then
   for sdk in "${ANDROID_HOME:-}" "${ANDROID_SDK_ROOT:-}" "${HOME:-}/Android/Sdk" "${HOME:-}/Library/Android/sdk" "${LOCALAPPDATA:-}/Android/Sdk"; do
     [ -n "$sdk" ] && [ -d "$sdk/ndk" ] || continue
-    ndk=$(ls -d "$sdk"/ndk/*/ 2>/dev/null | sort -V | tail -1)
+    # newest NDK up to r28: newer bionic aborts on this 3.0 kernel (MADV_WIPEONFORK)
+    ndk=$(ls -d "$sdk"/ndk/*/ 2>/dev/null | sort -V | awk -F/ '{v=$(NF-1); split(v,a,"."); if (a[1]+0 <= 28) print}' | tail -1)
     [ -n "$ndk" ] && [ -d "${ndk}toolchains/llvm/prebuilt/$HOST/bin" ] && { NDK_BIN="${ndk}toolchains/llvm/prebuilt/$HOST/bin"; break; }
   done
 fi
@@ -48,5 +49,9 @@ HERE=$PWD
 SCR=${SCRATCH:-$HERE/out/scratch}
 mkdir -p "$SCR" 2>/dev/null || true
 
-need_ndk() { [ -x "$CC" ] || { echo "Android NDK not found: set NDK_BIN or ANDROID_NDK_HOME (see docs/BUILD.md)" >&2; exit 1; }; }
+# major version from …/ndk/28.2.x/… or …/android-ndk-r28c/…
+ndk_major() { echo "${NDK_BIN:-}" | tr '\\' / | sed -n -e 's|.*/ndk/\([0-9][0-9]*\)\..*|\1|p' -e 's|.*android-ndk-r\([0-9][0-9]*\).*|\1|p' | head -1; }
+need_ndk() {
+  case "$(ndk_major)" in 29|3[0-9]) echo "warning: NDK $(ndk_major) builds binaries that abort on the phone's 3.0 kernel; use NDK r28 or older" >&2 ;; esac
+  [ -x "$CC" ] || { echo "Android NDK not found: set NDK_BIN or ANDROID_NDK_HOME (see docs/BUILD.md)" >&2; exit 1; }; }
 need_adb() { [ -n "${ADB:-}" ] || { echo "adb not found: set ADB or install platform-tools" >&2; exit 1; }; }

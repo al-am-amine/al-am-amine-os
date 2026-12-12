@@ -8,7 +8,7 @@
 - A **Samsung Galaxy Star Pro GT-S7262** that you own. Other models are not supported.
 - **Root** on that phone (`adb shell su -c id` prints `uid=0`). This project does not ship a root
   method. Use one you trust.
-- A PC (Linux, macOS, or Windows with Git Bash) with **adb**, the **Android NDK r25 or newer**, Python 3 and curl.
+- A PC (Linux, macOS, or Windows with Git Bash) with **adb**, the **Android NDK r25–r28**, Python 3 and curl.
 - USB debugging enabled on the phone.
 - Optional: a microSD card that will stay in the phone. It will be erased and encrypted.
 

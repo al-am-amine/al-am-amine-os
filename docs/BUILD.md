@@ -2,8 +2,11 @@
 
 ## Toolchain
 
-Everything is cross-compiled with the **Android NDK** (r25 or newer; developed on r28) as **static armv7 + NEON**
+Everything is cross-compiled with the **Android NDK r25–r28** (developed on r28) as **static armv7 + NEON**
 binaries for API 21. They need no shared libraries on the phone, so they keep working after stock Android is removed.
+
+> **Do not use NDK r29 or newer.** Its static libc aborts at start-up on the phone's 3.0 kernel
+> (`arc4random … MADV_WIPEONFORK failed`). `tools/env.sh` picks the newest NDK ≤ r28 it finds and warns otherwise.
 
 `tools/env.sh` finds the NDK and adb in the usual SDK locations. Override them if needed:
 
