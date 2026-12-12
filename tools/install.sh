@@ -22,10 +22,14 @@ echo "[3/5] push"
 T=/data/local/tmp/alm-inst
 "$A" shell "rm -r $T 2>/dev/null; mkdir -p $T"
 for f in out/alm-shell out/alm-audio out/alm-run out/alm-hci out/alm-wifi out/busybox out/alpine-minirootfs.tar.gz out/alpine-extra.tar.gz \
-         out/proot-arm-static boot/boot.sh boot/bt-up.sh boot/bt-down.sh boot/alpine boot/kali \
+         out/proot-arm-static boot/boot.sh boot/bt-up.sh boot/bt-down.sh boot/alpine boot/kali boot/alm-selftest \
          out/pocket-hidd out/hidctl; do
   [ -f "$f" ] && "$A" push "$f" $T/ >/dev/null && echo "  $(basename $f)"
 done
+
+# helpers that 'kali' installs inside Kali (alm-setup, alm-tools, alm-hw, kali)
+"$A" shell "mkdir -p $T/kali.d"
+"$A" push boot/kali.d/. $T/kali.d/ >/dev/null && echo "  kali.d ($(ls boot/kali.d | wc -l) helpers)"
 
 case " $* " in *" --kali "*)
   echo "  kali rootfs (118 MB)..."
@@ -37,7 +41,7 @@ echo "[4/5] install"
 "$A" shell "su -c '
   set -e
   export PATH=/data/local/tmp/alm-inst:/data/alm/bin:\$PATH
-  chmod 755 $T/*            # adb push from Windows drops the execute bit
+  chmod 755 $T/* $T/kali.d/*   # adb push from Windows drops the execute bit
   B=$T/busybox
   mkdir -p /data/alm/bin /data/alm/home /data/pocket
   for p in /proc/[0-9]*; do case \$(cat \$p/cmdline 2>/dev/null) in /data/alm/alm-shell*) kill \${p#/proc/};; esac; done
@@ -46,7 +50,7 @@ echo "[4/5] install"
   cat $T/alm-audio > /data/alm/bin/alm-audio.new; mv /data/alm/bin/alm-audio.new /data/alm/bin/alm-audio
   # write next to the target then rename: running binaries cannot be overwritten (ETXTBSY)
   [ -f $T/proot-arm-static ] && { cat $T/proot-arm-static > /data/alm/bin/proot.new; mv /data/alm/bin/proot.new /data/alm/bin/proot; }
-  for f in alm-run alm-hci alm-wifi busybox boot.sh bt-up.sh bt-down.sh alpine kali; do cat $T/\$f > /data/alm/bin/\$f.new; mv /data/alm/bin/\$f.new /data/alm/bin/\$f; done
+  for f in alm-run alm-hci alm-wifi busybox boot.sh bt-up.sh bt-down.sh alpine kali alm-selftest; do cat $T/\$f > /data/alm/bin/\$f.new; mv /data/alm/bin/\$f.new /data/alm/bin/\$f; done
   [ -f $T/alpine-minirootfs.tar.gz ] && cat $T/alpine-minirootfs.tar.gz > /data/alm/alpine-minirootfs.tar.gz
   # Alpine rootfs (terminal add-on + hotspot daemon); extra = hostapd + libnl3
   if [ ! -x /data/alm/rootfs/bin/busybox ] && [ -f /data/alm/alpine-minirootfs.tar.gz ]; then mkdir -p /data/alm/rootfs; \$B tar -xzf /data/alm/alpine-minirootfs.tar.gz -C /data/alm/rootfs; fi
@@ -54,11 +58,12 @@ echo "[4/5] install"
 
   [ -f $T/pocket-hidd ] && cat $T/pocket-hidd > /data/pocket/pocket-hidd.new && mv /data/pocket/pocket-hidd.new /data/pocket/pocket-hidd && chmod 755 /data/pocket/pocket-hidd
   [ -f $T/hidctl ] && cat $T/hidctl > /data/alm/bin/hidctl
+  mkdir -p /data/alm/kali.d && rm -f /data/alm/kali.d/* && cp $T/kali.d/* /data/alm/kali.d/ && chmod 755 /data/alm/kali.d/*
   chmod 755 /data/alm/alm-shell /data/alm/bin/*
   cd /data/alm/bin && for a in \$(./busybox --list); do [ -e \$a ] || ln -s busybox \$a; done
   for e in /data/alm/*; do case \$e in /data/alm/rootfs|/data/alm/kali|/data/alm/kali-mnt|/data/alm/kali.tmp) continue;; esac; \$B chown -R 0:0 \$e; \$B chmod -R go-w \$e; done
   chmod 0700 /data/alm /data/alm/home
-  for f in vault.alm vault.alm.bak lock.conf lock.fail settings.conf; do [ -f /data/alm/\$f ] && chmod 0600 /data/alm/\$f; done
+  for f in vault.alm vault.alm.bak lock.conf lock.fail settings.conf audio.conf sd.key; do [ -f /data/alm/\$f ] && chmod 0600 /data/alm/\$f; done
   rm -r $T
 '"
 

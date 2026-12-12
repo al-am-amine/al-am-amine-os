@@ -2,7 +2,10 @@
 # AL-AM-AMINE: Kali Linux (armhf, kali-rolling) as a native root chroot.
 #   kali              Kali root shell (zsh, Kali prompt)
 #   kali CMD ...      run one command in Kali   (e.g. kali nmap -sn 192.168.1.0/24)
-#   kali setup        apt update + core Kali toolset (needs Wi-Fi); 'kali setup full' = kali-linux-headless
+#   kali setup [PACK] install tools (packs: core net bt web pass vpn re sniff mitm dev wifi full)
+#   kali remove PKG   uninstall tools and free the space
+#   kali tools        installed tools by category
+#   kali hw           the phone's hardware as Kali sees it
 #   kali status       where Kali lives, size, mode
 #   kali stop         unmount everything (before removing the SD card)
 # Falls back to proot (fake kernel 4.19) if this kernel ever refuses a binary.
@@ -94,6 +97,29 @@ Components: main contrib non-free non-free-firmware
 Signed-By: /usr/share/keyrings/kali-archive-keyring.gpg
 S
 
+# kernel devices Kali tools expect
+[ -c /dev/net/tun ] || { $B mkdir -p /dev/net; $B mknod /dev/net/tun c 10 200; $B chmod 666 /dev/net/tun; }
+# Android's BlueZ serves SDP at /dev/socket/bluetooth: sdptool in Kali looks in /run/sdp
+[ -L $R/run/sdp ] || $B ln -sf /dev/socket/bluetooth $R/run/sdp
+# packages must never start their own daemons here: AL-AM-AMINE runs bluetoothd, dbus, dhcpcd...
+[ -x $R/usr/sbin/policy-rc.d ] || { printf '#!/bin/sh\nexit 101\n' > $R/usr/sbin/policy-rc.d; $B chmod 755 $R/usr/sbin/policy-rc.d; }
+# apt sized for a phone: compressed package lists, no source cache, no translations, no kept .debs (~110 MB saved)
+[ -s $R/etc/apt/apt.conf.d/02-alm-small ] || cat > $R/etc/apt/apt.conf.d/02-alm-small <<'A'
+Acquire::GzipIndexes "true";
+Acquire::CompressionTypes::Order:: "gz";
+Acquire::Languages "none";
+Acquire::PDiffs "false";
+Dir::Cache::srcpkgcache "";
+APT::Keep-Downloaded-Packages "false";
+APT::Install-Recommends "false";
+A
+# AL-AM-AMINE helpers inside Kali (kali, alm-setup, alm-tools, alm-hw), kept in step with the system
+for f in /data/alm/kali.d/*; do
+  [ -f "$f" ] || continue
+  t=$R/usr/local/bin/${f##*/}
+  $B cmp -s "$f" "$t" || { $B cp "$f" "$t.new" && $B chmod 755 "$t.new" && $B mv -f "$t.new" "$t"; }
+done
+
 ENVV="HOME=/root USER=root LOGNAME=root SHELL=/usr/bin/zsh TERM=${TERM:-xterm-256color} LANG=C.UTF-8 PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 
 # native chroot if this kernel runs Kali's glibc, otherwise proot with a newer fake kernel
@@ -110,32 +136,16 @@ run() {
 }
 
 if [ -n "$first_boot" ]; then
-  echo "Kali is ready ($MODE). Run 'kali setup' once Wi-Fi is on to install the tools."
+  echo "Kali is ready ($MODE). Run 'kali setup' once Wi-Fi is on to install the tools ('kali setup packs' lists them)."
 fi
 
 case "$1" in
-  setup)
-    # "kali setup" = a core toolset sized for this phone's 1 GB of free space;
-    # "kali setup full" = more tools (put Kali on an ext4 SD card first);
-    # "kali setup PKG..." = just those packages. Every install is size-checked
-    # first so the phone's own storage can never fill up.
-    shift
-    case "$1" in
-      "") PKGS="nmap sqlmap hydra john aircrack-ng netcat-traditional socat tcpdump nikto dirb whatweb python3-pip git curl wget vim tmux htop dnsutils whois" ;;
-      full) PKGS="nmap sqlmap hydra john aircrack-ng netcat-traditional socat tcpdump tshark nikto dirb gobuster whatweb wfuzz responder impacket-scripts metasploit-framework exploitdb python3-pip git curl wget vim tmux htop dnsutils whois" ;;
-      *) PKGS="$*" ;;
-    esac
-    inside /bin/sh -c "apt-get update -q" || exit 1
-    need=$(inside /bin/sh -c "LANG=C apt-get install -s --no-install-recommends $PKGS" | $B awk '/^Inst /{n++} END{print n+0}')
-    mb=$(inside /bin/sh -c "LANG=C apt-get install --assume-no --no-install-recommends $PKGS 2>/dev/null" | $B sed -n 's/^After this operation, \([0-9.,]*\) \([kMG]B\).*/\1 \2/p' | $B awk '{v=$1; gsub(",","",v); if($2=="GB")v*=1024; if($2=="kB")v/=1024; print int(v)+1}')
-    free=$($B df -Pm $R | $B awk 'NR==2{print $4}')
-    echo "kali: $need packages, about ${mb:-0} MB; ${free} MB free here"
-    if [ "${mb:-0}" -gt $(( free - 200 )) ]; then
-      echo "kali: not enough room (keeps 200 MB free for the system). Use an ext4 SD card, or name fewer packages: kali setup nmap hydra"
-      exit 1
-    fi
-    run /bin/sh -c "DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends $PKGS && apt-get clean"
+  setup|remove)
+    [ "$1" = setup ] && shift
+    run /usr/local/bin/alm-setup "$@"
     ;;
+  hw) run /usr/local/bin/alm-hw ;;
+  tools) run /usr/local/bin/alm-tools ;;
   status)
     echo "location: $(cat $LOCF 2>/dev/null)"; echo "root: $R"; echo "mode: $MODE"
     $B du -sh $R 2>/dev/null | $B cut -f1 | $B sed 's/^/size: /'

@@ -33,6 +33,7 @@ void net_go_online(void);
 const char *net_state(void);
 int  net_ap_clients(void);
 const char *net_message(void);
-extern const app_t APP_VAULT, APP_SETTINGS, APP_TERM, APP_KBD, APP_NET, APP_FILES, APP_SYMS, APP_AUDIO;
+extern const app_t APP_VAULT, APP_SETTINGS, APP_TERM, APP_KBD, APP_NET, APP_FILES, APP_SYMS, APP_AUDIO, APP_KALI;
+void term_run(const char *cmd, int run); /* open the terminal with a Kali command */
 void audio_autostart(void);
 void vault_app_lock(void); /* called when the screen turns off */

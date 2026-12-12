@@ -1,0 +1,61 @@
+#!/bin/sh
+# alm-hw: the phone's hardware as Kali sees it, and what the tools can use
+# (iproute2 here cannot look an interface up by name on kernel 3.0: list, then filter)
+h=$(printf '\033[1;38;5;75m'); g=$(printf '\033[32m'); r=$(printf '\033[31m'); y=$(printf '\033[33m'); z=$(printf '\033[0m')
+sec() { printf "\n%s%s%s\n" "$h" "$1" "$z"; }
+kv() { printf "  %-12s %s\n" "$1" "$2"; }
+yes() { printf "  %-12s %s%s%s\n" "$1" "$g" "$2" "$z"; }
+no() { printf "  %-12s %s%s%s\n" "$1" "$r" "$2" "$z"; }
+rd() { cat "$1" 2>/dev/null; }
+cfg() { zcat /proc/config.gz 2>/dev/null | grep -q "^CONFIG_$1=[ym]"; }
+P=/sys/class/power_supply/battery
+
+sec "System"
+kv Device "Samsung GT-S7262 ($(sed -n 's/^Hardware[^:]*: //p' /proc/cpuinfo))"
+kv Kernel "$(uname -r)"
+kv CPU "$(sed -n 's/^Processor[^:]*: //p' /proc/cpuinfo | head -1), $(nproc) core @ $(( $(rd /sys/devices/system/cpu/cpu0/cpufreq/scaling_cur_freq || echo 0) / 1000 )) MHz"
+kv Memory "$(free -m | awk '/^Mem:/{print $3" / "$2" MB used"}'), swap $(free -m | awk '/^Swap:/{print $3" / "$2" MB"}')"
+kv Storage "$(df -Pm / | awk 'NR==2{print $4" MB free of "$2" MB"}') (Kali)"
+kv Display "$(rd /sys/class/graphics/fb0/virtual_size | cut -d, -f1)x800, backlight $(rd /sys/class/backlight/panel/brightness)/$(rd /sys/class/backlight/panel/max_brightness)"
+
+sec "Battery"
+kv Charge "$(rd $P/capacity)% $(rd $P/status), $(rd $P/health)"
+kv Voltage "$(( $(rd $P/voltage_now || echo 0) / 1000 )) mV, $(awk '{printf "%.1f", $1/10}' $P/temp 2>/dev/null) C, $(rd $P/technology)"
+
+sec "Wi-Fi"
+if [ -d /sys/class/net/wlan0 ]; then
+  yes wlan0 "$(rd /sys/class/net/wlan0/address)  $(rd /sys/class/net/wlan0/operstate)  $(ip -4 -o addr 2>/dev/null | awk '$2=="wlan0"{print $4}')"
+  kv Driver "Broadcom BCM4330 (bcmdhd/dhd), 2.4 GHz 802.11n"
+  modes=$(iw phy 2>/dev/null | sed -n '/Supported interface modes/,/^[[:space:]]*[A-Z]/p' | grep '\*' | sed 's/.*\* //' | tr '\n' ' ')
+  kv Modes "${modes:-managed AP}"
+  case " $modes " in *" monitor "*) yes Monitor "supported" ;; *) no Monitor "not supported by this chip/driver (no capture/injection)" ;; esac
+  link=$(iw dev wlan0 link 2>/dev/null | sed -n 's/^\s*SSID: //p;s/^\s*signal: /signal /p' | tr '\n' ' ')
+  [ -n "$link" ] && kv Link "$link"
+else no wlan0 "down (turn Wi-Fi on in Network)"; fi
+
+sec "Bluetooth"
+if [ -d /sys/class/bluetooth/hci0 ]; then
+  a=$(hciconfig hci0 2>/dev/null | sed -n 's/.*BD Address: \([0-9A-F:]*\).*/\1/p')
+  yes hci0 "Broadcom BCM4330 ${a}"
+  kv Profiles "L2CAP RFCOMM BNEP HIDP in the kernel; A2DP sink + HID keyboard run in AL-AM-AMINE"
+  command -v hciconfig >/dev/null || printf "  %-12s %s%s%s\n" Tools "$y" "kali setup bt  (hciconfig hcitool l2ping sdptool)" "$z"
+else no hci0 "off (turn Bluetooth on in Settings)"; fi
+
+sec "Audio"
+sed -n 's/^ *\([0-9]\) \[\([^ ]*\) *\]: \(.*\)/  card \1       \2 - \3/p' /proc/asound/cards
+kv Engine "alm-audio owns the DAC while it plays (control: /tmp/alm/audio.sock)"
+
+sec "Sensors and input"
+for i in /sys/class/input/input*/name; do kv "$(basename $(dirname $i))" "$(rd $i)"; done
+[ -e /sys/class/timed_output/vibrator ] && yes Vibrator "echo 200 > /sys/class/timed_output/vibrator/enable"
+[ -e /dev/uinput ] && yes uinput "virtual keyboards/mice"
+
+sec "Kernel features for tools"
+for f in PACKET:raw\ sockets\ \(nmap,\ tcpdump\) IP_NF_RAW:iptables\ raw NF_NAT:NAT\ \(hotspot,\ MITM\) TUN:TUN/TAP\ \(VPN,\ tor\) BT_L2CAP:Bluetooth\ L2CAP BT_RFCOMM:Bluetooth\ RFCOMM IPV6:IPv6; do
+  k=${f%%:*}; t=${f#*:}
+  if cfg "$k"; then yes "$k" "$t"; else no "$k" "$t"; fi
+done
+[ -c /dev/net/tun ] && yes /dev/net/tun "ready" || no /dev/net/tun "missing"
+no "USB host" "none: the port is device-only (no external Wi-Fi adapters)"
+kv "USB" "gadget: $(rd /sys/class/android_usb/android0/state)"
+echo

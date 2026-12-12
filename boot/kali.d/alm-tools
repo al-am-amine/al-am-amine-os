@@ -1,0 +1,16 @@
+#!/bin/sh
+# alm-tools: which Kali tools are installed, by category
+g=$(printf '\033[32m'); d=$(printf '\033[90m'); h=$(printf '\033[1;38;5;75m'); z=$(printf '\033[0m')
+show() { cat="$1"; shift; printf "%s%-10s%s" "$h" "$cat" "$z"; for t in "$@"; do
+  if command -v "$t" >/dev/null 2>&1; then printf " %s%s%s" "$g" "$t" "$z"; else printf " %s%s%s" "$d" "$t" "$z"; fi; done; echo; }
+show Recon      nmap masscan arp-scan netdiscover whois dig traceroute mtr whatweb
+show Web        nikto dirb gobuster ffuf wfuzz sqlmap curl
+show Passwords  john hydra medusa crunch hashid
+show Network    tcpdump tshark nc ncat socat hping3 iperf3 macchanger ettercap bettercap
+show Wireless   iw iwconfig wavemon aircrack-ng wifite reaver
+show Bluetooth  hciconfig hcitool l2ping sdptool rfcomm
+show Privacy    tor proxychains4 openvpn wg
+show Reverse    binwalk gdb strace radare2
+show Dev        python3 pip3 git gcc make vim tmux
+show Exploit    msfconsole searchsploit
+echo "${g}green${z} installed, ${d}grey${z} not: 'kali setup PACK' (packs: kali setup packs)"

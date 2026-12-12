@@ -31,6 +31,11 @@ static int cols = 56, rows = 24, cx, cy, scx, scy, top, bot, wrapnext, cursor_on
 static uint16_t cfg = 256, cbg = 256;
 static uint8_t cat_;
 static int mfd = -1, pid = -1, ctrl, cw = 8, lh = 17, view_back; /* lines scrolled back */
+static int in_kali;             /* the shell we spawned is Kali's zsh */
+static char pending[320];       /* queued by term_run() for the next enter */
+static int pending_run, pending_set;
+static char sendq[360];         /* a queued line waits for a fresh shell's first prompt */
+static int sendq_n;
 static int st, csi_n, csi_p[16], csi_priv, utf_need;
 static uint32_t utf_cp;
 static int dirty = 1;
@@ -297,6 +302,7 @@ static void spawn(void) {
     execl("/system/bin/sh", "-sh", (char *)0);
     _exit(127);
   }
+  in_kali = S.term_kali && access("/data/alm/kali.where", F_OK) == 0;
   fcntl(mfd, F_SETFL, O_NONBLOCK);
   ui_watch_fd(mfd, 1);
   struct winsize ws = {(unsigned short)rows, (unsigned short)cols, 0, 0};
@@ -321,12 +327,23 @@ static void write_rc(void) {
   fclose(f);
 }
 
+
+/* open the terminal with CMD typed (run=1: and Enter pressed). Commands are
+ * Kali commands: from the plain shell they go through the 'kali' launcher. */
+void term_run(const char *cmd, int run) {
+  snprintf(pending, sizeof pending, "%s", cmd);
+  pending_run = run;
+  pending_set = 1;
+  app_push(&APP_TERM);
+}
+
 static void term_enter(void) {
   if (!pal[15]) init_palette();
   U.kb_raw = 1;
   U.focus = ui_id("term", 0);
   U.kb_nev = 0;
-  if (pid <= 0) {
+  int fresh = pid <= 0;
+  if (fresh) {
     cw = text_width(F_MONO, FPX, "M");
     lh = (int)(FPX * 1.32f);
     cols = (U.fb.w - 8) / cw;
@@ -342,6 +359,21 @@ static void term_enter(void) {
         ? "\033[38;5;208m AL-AM-AMINE\033[0m \033[38;5;141m\xc2\xb7 Kali Linux\033[0m  \033[38;5;245mroot \xc2\xb7 apt \xc2\xb7 'kali setup' adds tools\033[0m\r\n"
         : "\033[38;5;208m AL-AM-AMINE\033[0m \033[38;5;141mterminal\033[0m  \033[38;5;245mtype 'kali' for Kali Linux, 'alpine' for Alpine\033[0m\r\n";
     feed((const unsigned char *)motd, strlen(motd));
+  }
+  if (pending_set) {
+    char b[360];
+    pending_set = 0;
+    /* the pty buffers the line until the shell is ready to read it; an empty
+     * command just means "be in Kali" */
+    int n = !pending[0] ? (in_kali ? 0 : snprintf(b, sizeof b, "\025kali\r"))
+                        : snprintf(b, sizeof b, "\025%s%s%s", in_kali ? "" : "kali ", pending, pending_run ? "\r" : "");
+    /* a fresh shell would echo a line typed before it is ready: send it at its first prompt */
+    if (n > 0 && fresh) { memcpy(sendq, b, n); sendq_n = n; }
+    else if (mfd >= 0 && n > 0) write(mfd, b, n);
+    view_back = 0;
+    if (!pending_run) U.focus = ui_id("term", 0);
+    else U.focus = 0;
+    pending[0] = 0;
   }
 }
 
@@ -526,6 +558,7 @@ static void term_draw(void) {
     unsigned char buf[4096];
     int got, total = 0;
     while (total < 64 * 1024 && (got = read(mfd, buf, sizeof buf)) > 0) { feed(buf, got); total += got; }
+    if (total && sendq_n) { write(mfd, sendq, sendq_n); sendq_n = 0; } /* the shell has spoken: it is ready */
     if (got == 0 || (got < 0 && errno != EAGAIN && errno != EINTR)) { /* shell exited: respawn */
       ui_watch_fd(mfd, 0);
       close(mfd);

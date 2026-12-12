@@ -103,7 +103,7 @@ int icon_for(const char *n) {
   static const struct { const char *name; int id; } map[] = {
       {"Vault", IC_LOCK},  {"Keyboard", IC_KEYBOARD}, {"Terminal", IC_TERMINAL}, {"Network", IC_WIFI},
       {"System", IC_CHIP}, {"Camera", IC_CAMERA},     {"Files", IC_FOLDER},      {"Note", IC_NOTE},
-      {"Settings", IC_GEAR}, {"About", IC_INFO}, {"Symbols", IC_CHAT},      {"Security", IC_SHIELD}, {"Audio", IC_MUSIC}};
+      {"Settings", IC_GEAR}, {"About", IC_INFO}, {"Symbols", IC_CHAT},      {"Security", IC_SHIELD}, {"Audio", IC_MUSIC}, {"Kali", IC_SHIELD}};
   for (size_t i = 0; i < sizeof map / sizeof map[0]; i++)
     if (!strcmp(map[i].name, n)) return map[i].id;
   return IC_NONE;

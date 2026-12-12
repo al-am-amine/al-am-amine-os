@@ -27,10 +27,11 @@ phone, started by Android's `init` directly from the boot image. No Java, no fra
 | **Lock** | PIN, password, pattern (anti-aliased, magnetic dots) or **knock** (taps + rhythm). The secret only ever exists as an Argon2 hash. Optional **intruder trap**: after N wrong codes it shows a decoy home screen and logs the attempt. |
 | **SD card** | The whole card is **dm-crypt AES** with a key sealed by your lock *and* a secret on the phone. On its own the card reveals nothing. Holds files, music, encrypted swap and automatic vault backups. |
 | **Audio** | **Bluetooth A2DP receiver** (own SBC decoder) and **lossless Wi-Fi receiver** (Scream, up to 24-bit/96 kHz) to the headphone jack or speaker. Double-precision DSP: 10-band EQ, presets, bass/treble, balance, crossfeed, limiter, TPDF dither. |
-| **Terminal** | Own VT100 emulator on a pty. Optional Alpine or Kali userland with apt for network tools. |
+| **Kali** | Kali Linux as a native root chroot, with a tool centre: 58 tools in 10 categories, one tap to run or install, size-checked packs, and a live view of what the hardware allows. See [docs/KALI.md](docs/KALI.md). |
+| **Terminal** | Own VT100 emulator on a pty, with quick commands for long tool lines. |
 | **Network** | Wi-Fi client with DHCP/DNS/NTP, a Wi-Fi hotspot with NAT, ping and tools. |
 | **Symbols** | Search 4,577 symbols and emoji by name. Arabic shaping and right-to-left text in the UI. |
-| **System** | CPU, memory and power at a glance. Power menu, screenshots, quick panel. |
+| **System** | CPU, memory and power at a glance, and a full **self-test** of every layer. Power menu, screenshots, quick panel. |
 
 The phone has **no SIM and no camera in this build, by design**. It is a security device, not a phone.
 
@@ -73,6 +74,7 @@ Prebuilt binaries for every release are on the [Releases](../../releases) page.
 | [ARCHITECTURE](docs/ARCHITECTURE.md) | boot, UI engine, frame pacing, each daemon |
 | [SECURITY](docs/SECURITY.md) | threat model, crypto, what it does **not** protect against |
 | [AUDIO](docs/AUDIO.md) | Bluetooth and Wi-Fi receivers, the DSP chain, PC setup |
+| [KALI](docs/KALI.md) | Kali commands, tool packs, what the hardware allows, self-test |
 
 ## Status
 

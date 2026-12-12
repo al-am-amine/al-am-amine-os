@@ -1,0 +1,81 @@
+#!/bin/sh
+# alm-setup [PACK|PACKAGE ...]   install Kali tools; never lets the phone's storage fill up
+# alm-setup remove PACKAGE ...   uninstall and give the space back
+# alm-setup packs                list the packs
+RESERVE=200   # MB always left free for the system
+export DEBIAN_FRONTEND=noninteractive LANG=C
+
+pack() {
+  case "$1" in
+    core)  echo "nmap sqlmap hydra john aircrack-ng netcat-traditional socat tcpdump nikto dirb whatweb python3-pip git curl wget vim tmux htop dnsutils whois" ;;
+    net)   echo "arp-scan netdiscover masscan hping3 traceroute net-tools wireless-tools macchanger ncat iperf3 mtr-tiny wavemon" ;;
+    bt)    echo "bluez" ;;
+    web)   echo "gobuster ffuf wfuzz whatweb nikto dirb sqlmap" ;;
+    pass)  echo "john hydra crunch hashid medusa" ;;
+    vpn)   echo "openvpn wireguard-tools tor proxychains4" ;;
+    re)    echo "binwalk gdb strace radare2" ;;
+    sniff) echo "tshark dsniff ettercap-text-only" ;;
+    mitm)  echo "bettercap" ;;
+    dev)   echo "gcc make libc6-dev python3-pip git" ;;
+    wifi)  echo "aircrack-ng reaver bully pixiewps wifite" ;;
+    full)  echo "metasploit-framework exploitdb" ;;
+    *) return 1 ;;
+  esac
+}
+
+packs() {
+  cat <<'P'
+  core    scanners, web, passwords, netcat, tcpdump, git, vim, tmux   (installed by default)
+  net     arp-scan netdiscover masscan hping3 traceroute macchanger iperf3 mtr wavemon   ~14 MB
+  bt      bluez: hciconfig hcitool l2ping sdptool rfcomm               ~7 MB
+  web     gobuster ffuf wfuzz whatweb nikto dirb sqlmap                ~24 MB
+  pass    john hydra crunch hashid medusa                              ~8 MB
+  vpn     openvpn wireguard-tools tor proxychains4                     ~8 MB
+  re      binwalk gdb strace radare2                                   ~55 MB
+  sniff   tshark dsniff ettercap                                       ~150 MB
+  mitm    bettercap                                                    ~75 MB
+  dev     gcc make python3-pip git                                     ~120 MB
+  wifi    reaver bully pixiewps wifite   (need monitor mode: not on this phone's chip)  ~160 MB
+  full    metasploit-framework exploitdb  (~1.6 GB: put Kali on an ext4 SD card first)
+P
+}
+
+free_mb() { df -Pm / | awk 'NR==2{print $4}'; }
+
+case "$1" in
+  ""|packs|help|-h) echo "alm-setup PACK|PACKAGE ...   (free: $(free_mb) MB)"; packs; [ -n "$1" ] && exit 0; set -- core ;;
+  remove)
+    shift
+    [ $# -gt 0 ] || { echo "alm-setup remove PACKAGE ..."; exit 1; }
+    before=$(free_mb)
+    apt-get purge -y "$@" && apt-get autoremove -y --purge && apt-get clean
+    echo "freed $(( $(free_mb) - before )) MB; $(free_mb) MB free"
+    exit 0 ;;
+esac
+
+PKGS=""
+for a in "$@"; do
+  p=$(pack "$a") || p=$a
+  [ "$a" = wifi ] && echo "note: this phone's Wi-Fi chip has no monitor mode and the kernel has no USB host, so these tools can't capture or inject here."
+  PKGS="$PKGS $p"
+done
+
+# refresh the package lists when they are older than a day
+if [ -z "$(find /var/lib/apt/lists -maxdepth 1 -name '*Packages*' -mtime -1 2>/dev/null | head -1)" ]; then
+  echo "updating package lists..."
+  apt-get update -q || { echo "alm-setup: no connection to the Kali mirror (is Wi-Fi on?)"; exit 1; }
+fi
+
+out=$(apt-get install --assume-no --no-install-recommends $PKGS 2>&1)
+if echo "$out" | grep -q "^E: "; then echo "$out" | grep "^E: "; exit 1; fi
+n=$(echo "$out" | sed -n 's/^\([0-9]*\) upgraded, \([0-9]*\) newly installed.*/\2/p')
+mb=$(echo "$out" | sed -n 's/^After this operation, \([0-9.,]*\) \([kMG]B\).*/\1 \2/p' | awk '{v=$1; gsub(",","",v); if($2=="GB")v*=1024; if($2=="kB")v/=1024; print int(v)+1}')
+free=$(free_mb)
+if [ "${n:-0}" = 0 ]; then echo "already installed:$PKGS"; exit 0; fi
+echo "$n new packages, about ${mb:-1} MB; $free MB free"
+if [ "${mb:-0}" -gt $(( free - RESERVE )) ]; then
+  echo "alm-setup: not enough room (keeps $RESERVE MB free for the system)."
+  echo "Remove something (alm-setup remove PKG), choose fewer packages, or put Kali on an ext4 SD card."
+  exit 1
+fi
+apt-get install -y --no-install-recommends $PKGS && apt-get clean && echo "done: $(free_mb) MB free"

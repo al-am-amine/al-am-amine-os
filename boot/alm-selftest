@@ -1,0 +1,122 @@
+#!/system/bin/sh
+# alm-selftest: check every layer of AL-AM-AMINE on the phone and say what is wrong.
+#   alm-selftest          all checks
+#   alm-selftest -q       only problems and the summary
+# Exit status: the number of failed checks. Read-only: it changes nothing.
+B=/data/alm/bin/busybox
+export PATH=/data/alm/bin:/system/bin
+Q=0; [ "$1" = -q ] && Q=1
+pass=0; warn=0; fail=0
+G='\033[32m'; Y='\033[33m'; R='\033[31m'; H='\033[1;38;5;75m'; Z='\033[0m'
+sec() { [ $Q = 1 ] || printf "\n${H}%s${Z}\n" "$1"; }
+ok() { pass=$((pass + 1)); [ $Q = 1 ] || printf "  ${G}PASS${Z}  %s\n" "$1"; }
+wn() { warn=$((warn + 1)); printf "  ${Y}WARN${Z}  %s\n" "$1"; }
+no() { fail=$((fail + 1)); printf "  ${R}FAIL${Z}  %s\n" "$1"; }
+chk() { if eval "$2" >/dev/null 2>&1; then ok "$1"; else no "$1"; fi; }
+running() { $B pidof "$1" >/dev/null 2>&1; }
+mode() { $B stat -c %a "$1" 2>/dev/null; }
+
+sec "Core"
+chk "alm-shell (interface) running" "running alm-shell"
+chk "framebuffer /dev/graphics/fb0" "[ -c /dev/graphics/fb0 ]"
+chk "touch screen input" "$B grep -q zinitix_touch /proc/bus/input/devices"
+chk "busybox applets" "[ -x $B ] && $B true"
+up=$($B cut -d. -f1 /proc/uptime)
+# load average reads ~2 higher than real: two modem kernel threads (emc_vbpipe, vaudio-fe) sleep in D state
+idle=$($B top -b -n 1 2>/dev/null | $B awk '/^CPU:/{for(i=1;i<=NF;i++) if($i=="idle") print int($(i-1))}')
+ok "uptime $((up / 3600))h $((up % 3600 / 60))m, CPU ${idle:-?}% idle"
+
+sec "Memory and storage"
+# kernel 3.0 has no MemAvailable: free + page cache + buffers is what programs can get
+avail=$($B awk '/^MemFree:|^Buffers:|^Cached:/{s+=$2} END{print int(s/1024)}' /proc/meminfo)
+[ "$avail" -gt 60 ] && ok "memory free ${avail} MB" || wn "memory low: ${avail} MB free"
+if $B grep -q zram /proc/swaps; then ok "zram swap active ($($B awk '/zram/{print int($4/1024)" of "int($3/1024)}' /proc/swaps) MB used)"; else wn "zram swap off"; fi
+dfree=$($B df -Pm /data | $B awk 'NR==2{print $4}')
+if [ "$dfree" -gt 300 ]; then ok "/data free ${dfree} MB"; elif [ "$dfree" -gt 150 ]; then wn "/data getting full: ${dfree} MB free"; else no "/data almost full: ${dfree} MB free"; fi
+sused=$($B df -Pm /system | $B awk 'NR==2{print $3}')
+ok "/system uses ${sused} MB (stripped stock Android)"
+chk "/tmp is RAM (tmpfs)" "$B grep -q ' /tmp tmpfs' /proc/mounts"
+
+sec "Security"
+for f in vault.alm lock.conf settings.conf sd.key audio.conf; do
+  p=/data/alm/$f
+  [ -f $p ] || continue
+  m=$(mode $p)
+  case $m in 600|400) ok "$f is private ($m)";; *) no "$f readable by others ($m): chmod 600 $p";; esac
+done
+[ -f /data/alm/lock.conf ] && ok "screen lock set" || wn "no screen lock set (Settings → Screen lock)"
+bad=$($B find /data/alm/bin /data/alm/alm-shell -type f -perm -0002 2>/dev/null | $B head -3)  # links are always 777
+[ -z "$bad" ] && ok "system programs not world-writable" || no "world-writable: $bad"
+[ "$(mode /tmp/alm/audio.sock)" = 600 ] && ok "audio control socket root-only" || { [ -S /tmp/alm/audio.sock ] && no "audio socket mode $(mode /tmp/alm/audio.sock)"; }
+listen=$($B netstat -tuln 2>/dev/null | $B awk 'NR>2 && $4 !~ /^127\./ && $4 !~ /^::1/ {print $1" "$4}' | $B tr '\n' ',')
+[ -z "$listen" ] && ok "no network ports open to the outside" || wn "listening to the network: ${listen%,}"
+running adbd && wn "USB debugging on (adbd): turn it off in Settings when not developing" || ok "USB debugging off"
+[ -c /dev/net/tun ] && ok "tun device present" || wn "/dev/net/tun missing (created by 'kali')"
+
+sec "Bluetooth"
+if running bluetoothd; then
+  ok "bluetoothd (BlueZ 4) running"
+  n=$($B pidof bluetoothd | $B wc -w); [ "$n" = 1 ] && ok "exactly one Bluetooth daemon" || no "$n bluetoothd processes (a chroot started its own?)"
+  chk "dbus system bus" "running dbus-daemon"
+  st=$(alm-hci 2>/dev/null | $B head -1)
+  case "$st" in *UP*RUNNING*) ok "hci0 up: ${st#hci0 }";; *) no "hci0 not up: $st";; esac
+  chk "keyboard daemon (pocket-hidd)" "running pocket-hidd"
+else
+  wn "Bluetooth is off"
+fi
+
+sec "Wi-Fi"
+if [ -d /sys/class/net/wlan0 ] && [ "$($B cat /sys/class/net/wlan0/operstate)" = up ]; then
+  ok "wlan0 up"
+  ip=$($B ip -4 addr show wlan0 | $B awk '/inet /{print $2}')
+  [ -n "$ip" ] && ok "address $ip" || no "wlan0 has no IPv4 address (DHCP)"
+  gw=$($B ip -4 route | $B awk '/default/{print $3; exit}')
+  [ -n "$gw" ] && { $B ping -c 1 -W 2 "$gw" >/dev/null 2>&1 && ok "gateway $gw answers" || wn "gateway $gw does not answer ping"; } || no "no default route"
+  $B nslookup kali.org >/dev/null 2>&1 && ok "DNS works" || no "DNS does not resolve"
+  $B ping -c 1 -W 3 1.1.1.1 >/dev/null 2>&1 && ok "internet reachable" || wn "no answer from the internet (1.1.1.1)"
+elif [ -d /sys/class/net/ap0 ] || $B pidof hostapd >/dev/null; then ok "hotspot mode"
+else wn "Wi-Fi is off"; fi
+
+sec "Audio"
+if running alm-audio; then
+  ok "alm-audio running"
+  st=$(echo get | $B nc local:/tmp/alm/audio.sock 2>/dev/null)
+  if [ -n "$st" ]; then
+    ok "engine answers its socket"
+    x=$(echo "$st" | $B sed -n 's/.*xruns=\([0-9]*\).*/\1/p')
+    [ "${x:-0}" -lt 10 ] && ok "output underruns: ${x:-0}" || wn "output underruns: $x (raise Audio → Buffer)"
+    echo "$st" | $B grep -q " net=1 " && wn "Wi-Fi audio input is on (only when you use it)" || ok "Wi-Fi audio input off"
+  else no "engine does not answer /tmp/alm/audio.sock"; fi
+  chk "ALSA card sprdphone" "$B grep -q sprdphone /proc/asound/cards"
+else no "alm-audio not running"; fi
+
+sec "Kali Linux"
+if [ -f /data/alm/kali.where ]; then
+  KR=$($B cat /data/alm/kali.where); case $KR in img:*) KR=/data/alm/kali-mnt;; esac
+  if [ -x "$KR/usr/bin/bash" ]; then
+    ok "rootfs at $KR"
+    $B chroot $KR /usr/bin/true 2>/dev/null && ok "native chroot runs Kali's glibc" || wn "chroot refused: proot fallback in use"
+    for f in /data/alm/kali.d/*; do
+      [ -f "$f" ] || continue
+      $B cmp -s "$f" "$KR/usr/local/bin/${f##*/}" || { wn "helper ${f##*/} out of date (open 'kali' once)"; continue; }
+    done
+    [ -x $KR/usr/local/bin/alm-setup ] && ok "helpers installed (kali, alm-setup, alm-tools, alm-hw)"
+    [ -x $KR/usr/sbin/policy-rc.d ] && ok "package daemons blocked (policy-rc.d)" || wn "policy-rc.d missing: packages could start daemons"
+    for t in nmap tcpdump python3; do
+      [ -x $KR/usr/bin/$t ] && $B chroot $KR /usr/bin/env PATH=/usr/bin:/bin $t --version >/dev/null 2>&1 && ok "$t runs" || wn "$t missing or broken"
+    done
+    kd=$($B df -Pm $KR | $B awk 'NR==2{print $4}')
+    [ "$kd" -gt 200 ] && ok "room for tools: ${kd} MB" || wn "Kali has only ${kd} MB left"
+  else wn "Kali not unpacked yet (type 'kali' in the terminal)"; fi
+else wn "Kali not installed"; fi
+
+sec "Battery"
+P=/sys/class/power_supply/battery
+cap=$($B cat $P/capacity 2>/dev/null); t=$($B cat $P/temp 2>/dev/null)
+ok "battery ${cap}% $($B cat $P/status 2>/dev/null), health $($B cat $P/health 2>/dev/null)"
+[ -n "$t" ] && { [ "$t" -lt 450 ] && ok "temperature $((t / 10)).$((t % 10)) C" || wn "battery hot: $((t / 10)) C"; }
+busy=$($B top -b -n 1 2>/dev/null | $B awk 'NR>4 && $7+0 > 20 {print $8"("$7"%)"}' | $B head -3 | $B tr '\n' ' ')
+[ -z "$busy" ] && ok "no process using much CPU" || wn "busy: $busy"
+
+printf "\n${H}%d passed${Z}, ${Y}%d warnings${Z}, ${R}%d failed${Z}\n" $pass $warn $fail
+exit $fail

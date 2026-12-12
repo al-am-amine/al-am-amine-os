@@ -13,7 +13,7 @@ MONO=third_party/monocypher/monocypher.c
 SHELL_SRC="src/shell.c src/ui.c src/apps.c src/gfx.c src/vault.c src/vault_app.c src/hid.c src/lock.c
   src/settings.c src/settings_app.c src/term.c src/kbd_app.c src/wifi.c src/net_app.c src/files_app.c
   src/bt.c src/logo.c src/icons.c src/guard.c src/decoy.c src/sysui.c src/motion.c src/symbols_app.c
-  src/unidb.c src/sd.c src/audio_app.c $MONO"
+  src/unidb.c src/sd.c src/audio_app.c src/kali_app.c src/selftest_ui.c $MONO"
 AUDIO_SRC="src/audio/audiod.c src/audio/a2dp.c src/audio/sbc.c src/audio/net.c src/audio/dsp.c src/audio/out.c"
 
 srcs() {
@@ -48,8 +48,11 @@ need_ndk
 progs=${*:-alm-shell alm-audio alm-splash alm-run alm-hci alm-wifi pocket-hidd hidctl}
 for p in $progs; do
   # shellcheck disable=SC2046
-  "$CC" $CFLAGS -o "out/$p" $(srcs "$p") -lm 2>&1 | grep -E "error|warning" >&2 || true
-  [ -f "out/$p" ] || { echo "build failed: $p" >&2; exit 1; }
+  if log=$("$CC" $CFLAGS -o "out/$p.new" $(srcs "$p") -lm 2>&1); then rc=0; else rc=$?; fi
+  echo "$log" | grep -E "error|warning" >&2 || true
+  # a failed build never leaves the previous binary looking fresh
+  [ $rc = 0 ] || { rm -f "out/$p.new"; echo "build failed: $p" >&2; exit 1; }
+  mv -f "out/$p.new" "out/$p"
   "$STRIP" "out/$p"
   printf '  %-12s %8d bytes\n' "$p" "$(wc -c < "out/$p")"
 done

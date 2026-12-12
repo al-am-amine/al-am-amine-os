@@ -1,0 +1,11 @@
+#!/bin/sh
+# Inside Kali, 'kali ...' keeps working: the AL-AM-AMINE helpers by name, anything else just runs.
+case "$1" in
+  "") exit 0 ;;
+  setup) shift; exec /usr/local/bin/alm-setup "$@" ;;
+  remove) shift; exec /usr/local/bin/alm-setup remove "$@" ;;
+  hw) exec /usr/local/bin/alm-hw ;;
+  tools) exec /usr/local/bin/alm-tools ;;
+  status|stop) echo "kali: '$1' runs from the AL-AM-AMINE shell (type exit first)"; exit 1 ;;
+  *) exec "$@" ;;
+esac

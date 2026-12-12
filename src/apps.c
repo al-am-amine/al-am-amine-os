@@ -93,6 +93,8 @@ static int proc_list(int y) {
   return y;
 }
 
+void selftest_section(int *y);
+
 static void sys_draw(void) {
   app_header("System");
   rect_t b = app_body();
@@ -143,8 +145,8 @@ static void sys_draw(void) {
   rrect(&U.fb, 20, y - 4, (int)((U.fb.w - 40) * (1.0 - (double)avail / (total ? total : 1))), 8, 4, C_ACC, 255);
   y += 16;
   int cap = read_int("/sys/class/power_supply/battery/capacity", -1);
-  int mv = read_int("/sys/class/power_supply/battery/batt_vol", 0);
-  int temp = read_int("/sys/class/power_supply/battery/batt_temp", 0);
+  int mv = read_int("/sys/class/power_supply/battery/voltage_now", 0) / 1000; /* uV */
+  int temp = read_int("/sys/class/power_supply/battery/temp", 0);              /* 0.1 C */
   char st[32];
   read_str("/sys/class/power_supply/battery/status", st, sizeof st);
   snprintf(s, sizeof s, "%d%%  %s", cap, st);
@@ -162,10 +164,11 @@ static void sys_draw(void) {
     snprintf(s, sizeof s, "%llu MB free", (unsigned long long)fs.f_bavail * fs.f_bsize >> 20);
     kv(&y, "Storage", s);
   }
-  snprintf(s, sizeof s, "%.2f %.2f %.2f", si.loads[0] / 65536.0, si.loads[1] / 65536.0, si.loads[2] / 65536.0);
-  kv(&y, "Load", s);
+  /* no load average: two idle modem kernel threads always add 2 to it on this phone */
   y += 8;
   y = proc_list(y);
+  y += 14;
+  selftest_section(&y);
   content_h = y - y0 + 20;
   clip_reset(&U.fb);
 }
@@ -242,11 +245,11 @@ static const app_t *list[16];
 static int nlist;
 
 void apps_init(void) {
-  const app_t *src[] = {&APP_VAULT, &APP_KBD, &APP_SYMS, &APP_TERM, &APP_NET, &APP_AUDIO, &A_SYS, &APP_FILES, &A_NOTE, &APP_SETTINGS, &A_ABOUT};
+  const app_t *src[] = {&APP_VAULT, &APP_KBD, &APP_SYMS, &APP_TERM, &APP_KALI, &APP_NET, &APP_AUDIO, &A_SYS, &APP_FILES, &A_NOTE, &APP_SETTINGS, &A_ABOUT};
   /* icon gradients: every app gets its own blend of orange / violet / blue */
   /* one family: blues, indigo, cyan, teal; red/amber only where they mean something */
-  uint32_t t1[] = {C_ACC, C_PURP, C_BLUE, rgb(70, 90, 120), C_BLUE, C_PURP, C_PURP, C_ACC, rgb(96, 110, 140), rgb(90, 104, 130), C_ACC};
-  uint32_t t2[] = {C_PURP, C_ACC, C_ACC, rgb(40, 52, 72), C_ACC, C_BLUE, C_ACC2, C_BLUE, rgb(56, 66, 88), rgb(52, 62, 84), C_BLUE};
+  uint32_t t1[] = {C_ACC, C_PURP, C_BLUE, rgb(70, 90, 120), rgb(40, 110, 200), C_BLUE, C_PURP, C_PURP, C_ACC, rgb(96, 110, 140), rgb(90, 104, 130), C_ACC};
+  uint32_t t2[] = {C_PURP, C_ACC, C_ACC, rgb(40, 52, 72), rgb(20, 40, 90), C_ACC, C_BLUE, C_ACC2, C_BLUE, rgb(56, 66, 88), rgb(52, 62, 84), C_BLUE};
   nlist = sizeof src / sizeof src[0];
   for (int i = 0; i < nlist; i++) {
     list_store[i] = *src[i];
