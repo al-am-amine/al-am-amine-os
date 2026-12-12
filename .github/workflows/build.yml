@@ -42,7 +42,7 @@ jobs:
         run: |
           mkdir -p dist/al-am-amine/bin dist/al-am-amine/boot
           cp out/alm-shell out/alm-audio out/alm-splash out/alm-run out/alm-hci out/alm-wifi out/pocket-hidd out/hidctl dist/al-am-amine/bin/
-          cp boot/* dist/al-am-amine/boot/
+          cp -r boot/* dist/al-am-amine/boot/
           cp README.md LICENSE dist/al-am-amine/
           tar -C dist -czf dist/al-am-amine-armv7.tar.gz al-am-amine
           (cd dist && sha256sum al-am-amine-armv7.tar.gz > SHA256SUMS)
