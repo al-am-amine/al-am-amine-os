@@ -344,7 +344,14 @@ void sysui_boot_draw(void) {
    * first frames come while boot.sh is busy, and a time-based clock skipped
    * most of the morph; now a slow frame slows the motion instead */
   static float t = -1;
+  static uint64_t t0;
+  if (t < 0) t0 = U.t;
   t = t < 0 ? 0 : t + (U.dt > 17 ? 16.667f : (float)U.dt) / 1000.0f;
+  /* It never stands in the way: a touch or a key goes straight to the lock screen
+   * (a short fade), and slow frames cannot stretch it past ~4 s of real time.
+   * The touch that skips is not passed on. */
+  if ((U.pressed || U.key != K_NONE) && t < 3.15f) t = 3.15f;
+  else if (U.t - t0 > 3600 && t < 2.9f) t = 2.9f;
   U.pressed = U.released = 0;
   U.key = K_NONE;
   const int W = U.fb.w, H = U.fb.h, CX = W / 2;

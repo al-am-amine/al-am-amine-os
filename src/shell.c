@@ -30,6 +30,7 @@
 static const app_t *stack[8];
 static int depth;
 static float trans = 1;     /* 0..1 progress of the last push/pop */
+static uint64_t trans_t0;   /* when it started: slow frames may not stretch it */
 static int popping;
 static const app_t *popped;
 /* Transitions slide a photo of the page that leaves (taken once, at the end of
@@ -43,6 +44,7 @@ void app_push(const app_t *a) {
   if (depth < 8) {
     stack[depth++] = a;
     trans = 0;
+    trans_t0 = now_ms();
     popping = 0;
     snap_want = 1;
     snap_ok = 0;
@@ -56,6 +58,7 @@ void app_pop(void) {
   popped = stack[--depth];
   if (popped->leave) popped->leave();
   trans = 0;
+  trans_t0 = now_ms();
   popping = 1;
   snap_want = 1;
   snap_ok = 0;
@@ -467,7 +470,7 @@ int main(void) {
       /* at most one panel period per frame: a slow first frame (the photo,
        * the new page's first draw) delays the slide instead of making it jump */
       trans += (U.dt > 17 ? 16.667f : (float)U.dt) / 230.0f;
-      if (trans > 1) trans = 1;
+      if (trans > 1 || now_ms() - trans_t0 > 320) trans = 1; /* touches wait at most 320 ms, however slow the page */
       if (getenv("ALM_TRACE")) fprintf(stderr, "trans %.3f dt=%llu snap=%d\n", trans, (unsigned long long)U.dt, snap_ok);
       U.pressed = U.released = 0; /* no input during transitions */
     }

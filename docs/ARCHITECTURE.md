@@ -19,7 +19,9 @@ system without flashing.
 The splash keeps animating until the shell's first frame is ready; the shell then stops it. The shell's boot
 screen opens on the splash's exact picture (`logo_backdrop()` and the same mark, name and place), and the mark and
 name glide into the system check, so the screen never goes dark between the two. boot.sh does its housekeeping at
-nice 10 while that animation plays.
+nice 10 while that animation plays. Animations never stand in the way of work: a touch or key skips the boot screen to
+the lock at once, and slow frames cannot stretch it past ~4 s of real time, nor a page transition past 320 ms (both
+hold back touches while they play).
 
 ## Power
 
