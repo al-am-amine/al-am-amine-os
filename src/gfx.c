@@ -654,42 +654,6 @@ static int text_(fb_t *fb, int slot, float px, int x, int y, const char *s, uint
   return pen - fb->ox;
 }
 
-static int text_old(fb_t *fb, int slot, float px, int x, int y, const char *s, uint32_t c, int alpha) {
-  if (!fonts[slot].ok) return x;
-  stbtt_fontinfo *fi = &fonts[slot].info;
-  float sc = stbtt_ScaleForPixelHeight(fi, px);
-  int asc, desc, gap;
-  stbtt_GetFontVMetrics(fi, &asc, &desc, &gap);
-  int base = y + (int)(asc * sc);
-  float pen = x;
-  int prev = 0;
-  while (*s) {
-    int ch = utf8_next(&s);
-    if (prev) pen += stbtt_GetCodepointKernAdvance(fi, prev, ch) * sc;
-    int gw, gh, xo, yo;
-    unsigned char *bm = stbtt_GetCodepointBitmapSubpixel(fi, sc, sc, pen - (int)pen, 0, ch, &gw, &gh, &xo, &yo);
-    for (int j = 0; j < gh; j++) {
-      int yy = base + yo + j;
-      if (yy < 0 || yy >= fb->h) continue;
-      for (int i = 0; i < gw; i++) {
-        int xx = (int)pen + xo + i;
-        if (xx < 0 || xx >= fb->w) continue;
-        int a = bm[j * gw + i] * alpha / 255;
-        if (a) {
-          uint32_t *p = fb->back + (size_t)yy * fb->w + xx;
-          *p = mix(*p, c, a);
-        }
-      }
-    }
-    stbtt_FreeBitmap(bm, 0);
-    int adv, lsb;
-    stbtt_GetCodepointHMetrics(fi, ch, &adv, &lsb);
-    pen += adv * sc;
-    prev = ch;
-  }
-  return (int)pen;
-}
-
 void text_center(fb_t *fb, int slot, float px, int y, const char *s, uint32_t c, int alpha) {
   if (gfx_tr) s = gfx_tr(s);
   text_raw(fb, slot, px, (fb->w - text_width_raw(slot, px, s)) / 2, y, s, c, alpha);

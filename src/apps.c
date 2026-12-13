@@ -222,17 +222,6 @@ static void about_draw(void) {
   text_center(&U.fb, F_MONO, 16, y, "480x800 · BCM4330 Wi-Fi/BT", C_MUTED, 255);
 }
 
-/* ---------------------------------------------------------- placeholders */
-
-static const char *soon_title;
-static void soon_draw(void) {
-  app_header(soon_title);
-  rect_t b = app_body();
-  text_center(&U.fb, F_UI, 21, b.y + 120, "Being built", C_MUTED, 255);
-}
-
-#define SOON(fn, nm) static void fn(void) { soon_title = nm; soon_draw(); }
-
 /* Keyboard lives in kbd_app.c (APP_KBD) */
 /* Terminal lives in term.c (APP_TERM) */
 /* Network lives in net_app.c (APP_NET) */
