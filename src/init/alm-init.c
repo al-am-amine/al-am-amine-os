@@ -713,6 +713,12 @@ static int pid1(char **argv) {
   mount("devpts", "/dev/pts", "devpts", 0, 0);
   mount("proc", "/proc", "proc", 0, 0);
   mount("sysfs", "/sys", "sysfs", 0, 0);
+  symlink("/proc/self/fd", "/dev/fd"); /* the standard links: bash's <(...) and /dev/stdin use them */
+  symlink("/proc/self/fd/0", "/dev/stdin");
+  symlink("/proc/self/fd/1", "/dev/stdout");
+  symlink("/proc/self/fd/2", "/dev/stderr");
+  mkdir("/dev/shm", 01777);
+  mount("tmpfs", "/dev/shm", "tmpfs", MS_NOSUID | MS_NODEV, "size=64m");
   mknod("/dev/kmsg", S_IFCHR | 0600, makedev(1, 11));
   mknod("/dev/null", S_IFCHR | 0666, makedev(1, 3));
   kmsg = open("/dev/kmsg", O_WRONLY | O_CLOEXEC);

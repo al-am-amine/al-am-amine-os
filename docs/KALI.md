@@ -10,6 +10,8 @@ Kali (kali-rolling, armhf) runs as a **native root chroot** on the stock 3.0 ker
 | `kali setup [PACK\|PKG …]` | install tools; checks the size first and always keeps 200 MB free |
 | `kali setup packs` | list the packs: core net bt web pass vpn re sniff mitm dev wifi full |
 | `kali remove PKG …` | uninstall and give the space back |
+| `kali upgrade [all]` | bring every package up to date (see below) |
+| `kali slim` | free manuals, docs, translations, caches and old logs (new packages never install them) |
 | `kali tools` | installed tools by category |
 | `kali hw` | the phone's hardware as Kali sees it |
 | `kali status` / `kali stop` | where Kali lives / unmount everything |
@@ -26,6 +28,8 @@ Inside Kali, the same helpers are `alm-setup`, `alm-tools` and `alm-hw`.
 | Bluetooth | hci0 with L2CAP/RFCOMM/BNEP/HIDP. `bluez` tools (hciconfig, hcitool, l2ping, sdptool, rfcomm) work next to the system's BlueZ 4; `sdptool browse local` sees its services |
 | TUN | `/dev/net/tun` is created at start: openvpn, wireguard-go, tor |
 | Go tools | gobuster, ffuf, bettercap run although Go asks for kernel 3.2+ |
+| Services | no systemd here: `systemctl start/stop/status/enable NAME` runs the package's `/etc/init.d` script (ssh, postgresql for metasploit, tor, apache2…); enabled ones start the first time Kali opens after a boot |
+| Linux layout | `/run` (tmpfs), `/dev/shm`, `/dev/fd`, `/dev/stdin…`, `/etc/mtab` are set up, so `<(…)`, `df` and daemons' pid files work |
 | `getrandom()` | not in kernel 3.0 (it came in 3.17). `libgetrandom.so`, preloaded in Kali, answers it from `/dev/urandom`, so git and other programs that call it with no fallback work |
 
 ## Keeping Kali current
@@ -37,6 +41,10 @@ Kali, apt included, with no way back. Packages that need the newer glibc are kep
 takes them too, at that risk.
 
 ## How it is kept small and safe
+
+- On the system side, `alm-clean` lists what the removed Android still holds in `/data` (compiled apps, app data,
+  its settings, crash dumps) and `alm-clean --do` frees it. The system's own folders and `/data/media` are never
+  touched.
 
 - apt stores package lists compressed, keeps no source cache, translations or downloaded `.deb`s (saves ~110 MB).
 - `policy-rc.d` stops packages from starting their own daemons, which would collide with the system's bluetoothd/dbus.

@@ -2,6 +2,7 @@
 # alm-setup [PACK|PACKAGE ...]   install Kali tools; never lets the phone's storage fill up
 # alm-setup remove PACKAGE ...   uninstall and give the space back
 # alm-setup upgrade [all]        bring Kali up to date (glibc stays unless "all")
+# alm-setup slim                 remove manuals, docs, translations, caches, old logs
 # alm-setup packs                list the packs
 RESERVE=200   # MB always left free for the system
 export DEBIAN_FRONTEND=noninteractive LANG=C
@@ -105,6 +106,21 @@ case "$1" in
     echo "freed $(( $(free_mb) - before )) MB; $(free_mb) MB free"
     exit 0 ;;
   upgrade) upgrade "$2"; exit ;;
+  slim)
+    before=$(free_mb)
+    # what dpkg.cfg.d/01-alm-slim keeps out of new packages, removed from the installed ones
+    find /usr/share/doc -mindepth 1 ! -name copyright ! -type d -delete 2>/dev/null
+    find /usr/share/doc -mindepth 1 -type d -empty -delete 2>/dev/null
+    rm -rf /usr/share/man/* /usr/share/info/* /usr/share/lintian/* /usr/share/linda/* /usr/share/help/* /usr/share/gtk-doc/* 2>/dev/null
+    find /usr/share/locale -mindepth 1 -maxdepth 1 ! -name 'en*' ! -name locale.alias -exec rm -rf {} + 2>/dev/null
+    apt-get autoremove -y --purge >/dev/null 2>&1
+    apt-get clean
+    rm -f /var/cache/apt/*.bin /var/cache/debconf/*-old /var/lib/dpkg/*-old
+    find /var/log -type f \( -name '*.gz' -o -name '*.[0-9]' -o -name '*.old' \) -delete 2>/dev/null
+    find /var/log -type f -size +1M -exec truncate -s 0 {} + 2>/dev/null
+    rm -rf /var/tmp/* /tmp/* /root/.cache/* 2>/dev/null
+    echo "freed $(( $(free_mb) - before )) MB; $(free_mb) MB free"
+    exit 0 ;;
 esac
 
 PKGS=""

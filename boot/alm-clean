@@ -1,0 +1,44 @@
+#!/system/bin/sh
+# alm-clean [--do]   give the storage the removed Android still holds back to the tools
+# Without --do it only lists what it would delete and how much that frees.
+#
+# Android's framework is gone, but /data still holds what it left: compiled apps (dalvik-cache),
+# installed apps and their data, its settings, crash dumps and logs. Nothing of AL-AM-AMINE
+# lives there: the system uses /data/alm, /data/misc (Wi-Fi and Bluetooth), /data/pocket,
+# /data/property and /data/local, which are never touched, nor is /data/media (your files).
+B=/data/alm/bin/busybox
+DO=$1
+# Android leftovers, by name; anything not listed stays
+LEFT="dalvik-cache app app-private app-asec app-lib app-system data system user backup anr tombstones
+log dontpanic resource-cache drm mediadrm fota radio nfc ssh secure .layout_version .psm.info"
+
+kb() { $B du -sk "$1" 2>/dev/null | $B cut -f1; }
+total=0
+echo "Android leftovers in /data:"
+for n in $LEFT; do
+  p=/data/$n
+  [ -e "$p" ] || continue
+  k=$(kb "$p"); k=${k:-0}
+  total=$((total + k))
+  printf '  %-18s %6d MB\n' "$n" $((k / 1024))
+done
+# our own temporary files
+for p in /data/local/tmp/alm-inst /data/local/tmp/host_test /data/local/tmp/boot.img /data/local/tmp/stock-boot.img /data/alm/kali.tmp; do
+  [ -e "$p" ] || continue
+  k=$(kb "$p"); k=${k:-0}
+  total=$((total + k))
+  printf '  %-18s %6d MB\n' "${p#/data/}" $((k / 1024))
+done
+echo "frees about $((total / 1024)) MB  (now $($B df -Pm /data | $B awk 'NR==2{print $4}') MB free)"
+r=$(kb /data/alm/rollback)
+[ -n "$r" ] && echo "kept: /data/alm/rollback ($((r / 1024)) MB, the previous versions to go back to)"
+
+if [ "$DO" != --do ]; then
+  echo "nothing deleted: run 'alm-clean --do' to free it"
+  [ -x /data/alm/bin/kali ] && [ -f /data/alm/kali.where ] && echo "inside Kali: 'kali slim' frees manuals, docs and caches"
+  exit 0
+fi
+for n in $LEFT; do [ -e /data/$n ] && $B rm -rf /data/$n; done
+$B rm -rf /data/local/tmp/alm-inst /data/local/tmp/host_test /data/local/tmp/boot.img /data/local/tmp/stock-boot.img /data/alm/kali.tmp
+$B sync
+echo "done: $($B df -Pm /data | $B awk 'NR==2{print $4}') MB free"

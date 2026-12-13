@@ -5,6 +5,7 @@
 #   kali setup [PACK] install tools (packs: core net bt web pass vpn re sniff mitm dev wifi full)
 #   kali remove PKG   uninstall tools and free the space
 #   kali upgrade [all] bring Kali up to date (keeps the glibc this kernel runs unless "all")
+#   kali slim         give back the space of manuals, docs, translations, caches and old logs
 #   kali tools        installed tools by category
 #   kali hw           the phone's hardware as Kali sees it
 #   kali status       where Kali lives, size, mode
@@ -70,6 +71,12 @@ bind /dev /dev
 [ -d /dev/pts ] && bind /dev/pts /dev/pts
 $B mountpoint -q $R/dev/shm || { $B mkdir -p $R/dev/shm; $B mount -t tmpfs -o size=64m tmpfs $R/dev/shm; }
 $B grep -q " /sdcard " /proc/mounts && [ "${R#/sdcard}" = "$R" ] && bind /sdcard /sdcard
+# /run as on any Linux (sockets, pid and lock files of the tools' daemons)
+$B mountpoint -q $R/run || { $B mkdir -p $R/run; $B mount -t tmpfs -o mode=0755,size=16m tmpfs $R/run; $B mkdir -p $R/run/lock; fresh_run=1; }
+# the standard /dev links Android's /dev lacks: bash/zsh <(...) and /dev/stdin need them
+[ -e /dev/fd ] || $B ln -s /proc/self/fd /dev/fd
+for i in 0:stdin 1:stdout 2:stderr; do [ -e /dev/${i#*:} ] || $B ln -s /proc/self/fd/${i%%:*} /dev/${i#*:}; done
+[ -L $R/etc/mtab ] || $B ln -sf /proc/self/mounts $R/etc/mtab
 bind /data/alm/home /root/alm
 
 # network: DNS from the live connection; Android "paranoid network" groups
@@ -102,6 +109,22 @@ S
 [ -c /dev/net/tun ] || { $B mkdir -p /dev/net; $B mknod /dev/net/tun c 10 200; $B chmod 666 /dev/net/tun; }
 # Android's BlueZ serves SDP at /dev/socket/bluetooth: sdptool in Kali looks in /run/sdp
 [ -L $R/run/sdp ] || $B ln -sf /dev/socket/bluetooth $R/run/sdp
+# no manuals, docs or translations on a phone: dpkg leaves them out of every package
+# (alm-setup slim removes the ones already there; copyright files stay)
+[ -s $R/etc/dpkg/dpkg.cfg.d/01-alm-slim ] || { $B mkdir -p $R/etc/dpkg/dpkg.cfg.d; cat > $R/etc/dpkg/dpkg.cfg.d/01-alm-slim <<'D'
+path-exclude=/usr/share/doc/*
+path-include=/usr/share/doc/*/copyright
+path-exclude=/usr/share/man/*
+path-exclude=/usr/share/info/*
+path-exclude=/usr/share/locale/*
+path-include=/usr/share/locale/locale.alias
+path-include=/usr/share/locale/en*
+path-exclude=/usr/share/lintian/*
+path-exclude=/usr/share/linda/*
+path-exclude=/usr/share/help/*
+path-exclude=/usr/share/gtk-doc/*
+D
+}
 # packages must never start their own daemons here: AL-AM-AMINE runs bluetoothd, dbus, dhcpcd...
 [ -x $R/usr/sbin/policy-rc.d ] || { printf '#!/bin/sh\nexit 101\n' > $R/usr/sbin/policy-rc.d; $B chmod 755 $R/usr/sbin/policy-rc.d; }
 # apt sized for a phone: compressed package lists, no source cache, no translations, no kept .debs (~110 MB saved)
@@ -154,12 +177,19 @@ if [ -f $GR ]; then
   fi
 fi
 
+# services enabled with 'systemctl enable' start the first time Kali opens after a boot
+if [ -n "$fresh_run" ] && [ -s $R/etc/alm-enabled-services ]; then
+  for n in $(cat $R/etc/alm-enabled-services); do
+    [ -x $R/etc/init.d/$n ] && inside /etc/init.d/$n start >/dev/null 2>&1 &
+  done
+fi
+
 if [ -n "$first_boot" ]; then
   echo "Kali is ready ($MODE). Run 'kali setup' once Wi-Fi is on to install the tools ('kali setup packs' lists them)."
 fi
 
 case "$1" in
-  setup|remove|upgrade)
+  setup|remove|upgrade|slim)
     [ "$1" = setup ] && shift
     run /usr/local/bin/alm-setup "$@"
     ;;

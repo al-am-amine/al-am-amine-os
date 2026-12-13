@@ -1,0 +1,58 @@
+#!/bin/sh
+# systemctl for Kali on AL-AM-AMINE. There is no systemd here (the system's own init is PID 1), so
+# the real systemctl only says "System has not been booted with systemd". This one runs the
+# service's /etc/init.d script instead, which Debian packages still ship (ssh, postgresql for
+# metasploit, tor, apache2, nginx, ...).
+#   systemctl start|stop|restart|reload|status|is-active NAME[.service] ...
+#   systemctl enable|disable NAME   remember it; 'kali' starts enabled ones when it opens
+#   systemctl list-units            what is enabled, and whether it runs
+EN=/etc/alm-enabled-services
+cmd=$1
+[ $# -gt 0 ] && shift
+[ -n "$cmd" ] || { echo "usage: systemctl start|stop|restart|status|enable|disable|is-active|list-units NAME..."; exit 1; }
+
+# options systemd tools pass that mean nothing here
+while [ $# -gt 0 ]; do
+  case "$1" in --now) now=1; shift ;; --no-pager|--quiet|-q|--full|-l|--no-block|--system) shift ;; *) break ;; esac
+done
+
+script() { echo "/etc/init.d/${1%.service}"; }
+
+case "$cmd" in
+  list-units|list-unit-files)
+    for s in /etc/init.d/*; do
+      n=${s##*/}
+      case "$n" in README|skeleton|rc|rcS|*.sh) continue ;; esac
+      e=$(grep -qx "$n" $EN 2>/dev/null && echo enabled || echo disabled)
+      "$s" status >/dev/null 2>&1 && r=running || r=stopped
+      printf '%-24s %-9s %s\n' "$n" "$e" "$r"
+    done
+    exit 0 ;;
+  daemon-reload|daemon-reexec|reset-failed) exit 0 ;;
+esac
+
+[ $# -gt 0 ] || { echo "systemctl $cmd: which service?"; exit 1; }
+rc=0
+for u in "$@"; do
+  n=${u%.service}
+  s=$(script "$n")
+  case "$cmd" in
+    enable|disable)
+      touch $EN
+      grep -vx "$n" $EN > $EN.new; mv $EN.new $EN
+      [ "$cmd" = enable ] && echo "$n" >> $EN
+      echo "$n: $cmd""d (started by 'kali' when it opens)"
+      [ -n "$now" ] && [ -x "$s" ] && { [ "$cmd" = enable ] && "$s" start || "$s" stop; }
+      ;;
+    is-active)
+      if [ -x "$s" ] && "$s" status >/dev/null 2>&1; then echo active; else echo inactive; rc=3; fi ;;
+    is-enabled)
+      if grep -qx "$n" $EN 2>/dev/null; then echo enabled; else echo disabled; rc=1; fi ;;
+    start|stop|restart|reload|force-reload|status|try-restart)
+      [ "$cmd" = try-restart ] && cmd=restart
+      if [ ! -x "$s" ]; then echo "$n: no /etc/init.d script; run its program directly"; rc=5; continue; fi
+      "$s" "$cmd" || rc=$? ;;
+    *) echo "systemctl $cmd: not available without systemd"; rc=1 ;;
+  esac
+done
+exit $rc
