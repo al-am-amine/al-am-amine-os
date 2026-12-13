@@ -119,6 +119,15 @@ if [ -f /data/alm/kali.where ]; then
     done
     [ -x $KR/usr/local/bin/alm-setup ] && ok "helpers installed (kali, alm-setup, alm-tools, alm-hw)"
     [ -x $KR/usr/sbin/policy-rc.d ] && ok "package daemons blocked (policy-rc.d)" || wn "policy-rc.d missing: packages could start daemons"
+    # kernel 3.0 has no getrandom(): Kali gets it from a preloaded library (see 'kali')
+    if $B grep -qx /usr/local/lib/alm/libgetrandom.so $KR/etc/ld.so.preload 2>/dev/null; then
+      ok "getrandom() provided for kernel 3.0 (libgetrandom.so preloaded)"
+      if [ -x $KR/usr/bin/git ] && [ -c $KR/dev/urandom ]; then
+        $B chroot $KR /usr/bin/env -i PATH=/usr/bin:/bin HOME=/tmp /bin/sh -c \
+          'd=/tmp/.alm-git-test.$$; rm -rf $d; git init -q $d && git -C $d -c user.name=t -c user.email=t@t commit -q --allow-empty -m t; r=$?; rm -rf $d; exit $r' \
+          >/dev/null 2>&1 && ok "git writes objects (random temp names work)" || no "git cannot write objects in Kali"
+      fi
+    else wn "getrandom() not provided yet (open 'kali' once): git clone fails on kernel 3.0"; fi
     for t in nmap tcpdump python3; do
       [ -x $KR/usr/bin/$t ] && $B chroot $KR /usr/bin/env PATH=/usr/bin:/bin $t --version >/dev/null 2>&1 && ok "$t runs" || wn "$t missing or broken"
     done

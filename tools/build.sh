@@ -26,6 +26,7 @@ srcs() {
     alm-wifi)    echo "src/alm-wifi.c src/wifi.c" ;;
     pocket-hidd) echo "hidd/hidd.c" ;;
     hidctl)      echo "hidd/hidctl.c" ;;
+    libgetrandom.so) echo "src/compat/getrandom.c" ;;
     *) echo "unknown program: $1" >&2; exit 2 ;;
   esac
 }
@@ -47,10 +48,17 @@ fi
 need_ndk
 # the version shown in About: the release tag in CI, else what git can tell
 case "${GITHUB_REF_NAME:-}" in v*) VER=$GITHUB_REF_NAME ;; *) VER=$(git describe --tags --always --dirty 2>/dev/null || echo dev) ;; esac
-progs=${*:-alm-shell alm-audio alm-splash alm-run alm-hci alm-wifi pocket-hidd hidctl}
+progs=${*:-alm-shell alm-audio alm-splash alm-run alm-hci alm-wifi pocket-hidd hidctl libgetrandom.so}
+# libgetrandom.so is loaded by Kali's glibc, not by Android: armhf, hard-float, freestanding
+LIBFLAGS="--target=armv7a-unknown-linux-gnueabihf -marm -mfloat-abi=hard -mfpu=vfpv3-d16 -O2 -fPIC -shared -nostdlib
+  -ffreestanding -fno-stack-protector -fomit-frame-pointer -fuse-ld=lld -Wl,-z,defs -Wall"
 for p in $progs; do
-  # shellcheck disable=SC2046
-  if log=$("$CC" $CFLAGS -DALM_VERSION="\"$VER\"" -o "out/$p.new" $(srcs "$p") -lm 2>&1); then rc=0; else rc=$?; fi
+  case $p in
+    *.so) flags="$LIBFLAGS -Wl,-soname,$p"; libs="" ;;
+    *) flags="$CFLAGS -DALM_VERSION=\"$VER\""; libs=-lm ;;
+  esac
+  # shellcheck disable=SC2046,SC2086
+  if log=$("$CC" $flags -o "out/$p.new" $(srcs "$p") $libs 2>&1); then rc=0; else rc=$?; fi
   echo "$log" | grep -E "error|warning" >&2 || true
   # a failed build never leaves the previous binary looking fresh
   [ $rc = 0 ] || { rm -f "out/$p.new"; echo "build failed: $p" >&2; exit 1; }

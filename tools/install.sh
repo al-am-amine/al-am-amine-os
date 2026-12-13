@@ -23,7 +23,7 @@ T=/data/local/tmp/alm-inst
 "$A" shell "rm -r $T 2>/dev/null; mkdir -p $T"
 for f in out/alm-shell out/alm-audio out/alm-run out/alm-hci out/alm-wifi out/busybox out/alpine-minirootfs.tar.gz out/alpine-extra.tar.gz \
          out/proot-arm-static boot/boot.sh boot/bt-up.sh boot/bt-down.sh boot/alpine boot/kali boot/alm-selftest \
-         out/pocket-hidd out/hidctl; do
+         out/pocket-hidd out/hidctl out/libgetrandom.so; do
   [ -f "$f" ] && "$A" push "$f" $T/ >/dev/null && echo "  $(basename $f)"
 done
 
@@ -59,6 +59,8 @@ echo "[4/5] install"
   [ -f $T/pocket-hidd ] && cat $T/pocket-hidd > /data/pocket/pocket-hidd.new && mv /data/pocket/pocket-hidd.new /data/pocket/pocket-hidd && chmod 755 /data/pocket/pocket-hidd
   [ -f $T/hidctl ] && cat $T/hidctl > /data/alm/bin/hidctl
   mkdir -p /data/alm/kali.d && rm -f /data/alm/kali.d/* && cp $T/kali.d/* /data/alm/kali.d/ && chmod 755 /data/alm/kali.d/*
+  # getrandom() for Kali on this 3.0 kernel: the kali launcher preloads it in the Kali root
+  [ -f $T/libgetrandom.so ] && { mkdir -p /data/alm/kali.lib; cat $T/libgetrandom.so > /data/alm/kali.lib/libgetrandom.so; }
   chmod 755 /data/alm/alm-shell /data/alm/bin/*
   cd /data/alm/bin && for a in \$(./busybox --list); do [ -e \$a ] || ln -s busybox \$a; done
   for e in /data/alm/*; do case \$e in /data/alm/rootfs|/data/alm/kali|/data/alm/kali-mnt|/data/alm/kali.tmp) continue;; esac; \$B chown -R 0:0 \$e; \$B chmod -R go-w \$e; done

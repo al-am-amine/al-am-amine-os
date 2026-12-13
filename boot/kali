@@ -135,6 +135,24 @@ run() {
   else exec /data/alm/bin/proot -k 4.19.0 -0 -r $R -b /dev -b /proc -b /sys -w /root /usr/bin/env -i $ENVV "$@"; fi
 }
 
+# getrandom() on this 3.0 kernel: the system call arrived in 3.17, and some of Kali's
+# programs (git: "unable to get random bytes") call it with no fallback. This library
+# answers from /dev/urandom and /etc/ld.so.preload gives it to every program in Kali.
+# It is registered only after a test run shows glibc loads it, so a bad copy never
+# gets in the way; a changed copy is tested again.
+GR=/data/alm/kali.lib/libgetrandom.so GRK=/usr/local/lib/alm/libgetrandom.so
+if [ -f $GR ]; then
+  if ! $B cmp -s $GR $R$GRK; then
+    $B mkdir -p $R/usr/local/lib/alm
+    $B cp $GR $R$GRK.new && $B chmod 644 $R$GRK.new && $B mv -f $R$GRK.new $R$GRK
+    [ -f $R/etc/ld.so.preload ] && $B sed -i "\|^$GRK\$|d" $R/etc/ld.so.preload
+  fi
+  if ! $B grep -qx "$GRK" $R/etc/ld.so.preload 2>/dev/null; then
+    if [ -z "$(inside /usr/bin/env LD_PRELOAD=$GRK /usr/bin/true 2>&1)" ]; then echo "$GRK" >> $R/etc/ld.so.preload
+    else echo "kali: the getrandom library did not load; git and a few others may fail here" >&2; fi
+  fi
+fi
+
 if [ -n "$first_boot" ]; then
   echo "Kali is ready ($MODE). Run 'kali setup' once Wi-Fi is on to install the tools ('kali setup packs' lists them)."
 fi

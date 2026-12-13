@@ -26,6 +26,7 @@ Inside Kali, the same helpers are `alm-setup`, `alm-tools` and `alm-hw`.
 | Bluetooth | hci0 with L2CAP/RFCOMM/BNEP/HIDP. `bluez` tools (hciconfig, hcitool, l2ping, sdptool, rfcomm) work next to the system's BlueZ 4; `sdptool browse local` sees its services |
 | TUN | `/dev/net/tun` is created at start: openvpn, wireguard-go, tor |
 | Go tools | gobuster, ffuf, bettercap run although Go asks for kernel 3.2+ |
+| `getrandom()` | not in kernel 3.0 (it came in 3.17). `libgetrandom.so`, preloaded in Kali, answers it from `/dev/urandom`, so git and other programs that call it with no fallback work |
 
 ## How it is kept small and safe
 
@@ -33,6 +34,10 @@ Inside Kali, the same helpers are `alm-setup`, `alm-tools` and `alm-hw`.
 - `policy-rc.d` stops packages from starting their own daemons, which would collide with the system's bluetoothd/dbus.
 - The `ip` command of this iproute2 cannot look an interface up by name on kernel 3.0 (`ip link show wlan0`
   fails); listing (`ip -br addr`, `ip route`) works.
+- `libgetrandom.so` (`src/compat/getrandom.c`) is built with the Android NDK but for Kali's glibc: armhf,
+  hard-float, no C library of its own (raw system calls). `kali` copies it to `/usr/local/lib/alm/` and adds it to
+  `/etc/ld.so.preload` only after a test run shows glibc loads it. Without it, `git clone` stops with
+  "unable to get random bytes for temporary file: Function not implemented".
 
 ## System self-test
 
