@@ -17,6 +17,7 @@
 #include "sysui.h"
 #include "sd.h"
 #include "motion.h"
+#include "power.h"
 #include "settings.h"
 #include "ui.h"
 
@@ -394,6 +395,7 @@ int main(void) {
   sd_init();
   audio_autostart(); /* the Bluetooth / Wi-Fi sound receiver */
   usb_guard(1);
+  pw_init();
   int was_on = 1, was_locked = 1;
   uint64_t off_at = 0;
   for (;;) {
@@ -402,18 +404,33 @@ int main(void) {
     if (!U.screen_on) {
       if (was_on) {
         was_on = 0;
-        off_at = now_ms();
+        off_at = boot_ms(); /* counts time spent suspended: the re-lock delay must too */
         vault_app_lock();
         set_governor(0);
         if (decoy_active()) { decoy_stop(); lock_now(); } /* the decoy never survives a screen-off */
         motion_enable(0);
       }
+      /* Power: the panel stays ready for 10 s so a quick re-wake is instant,
+       * then early suspend powers down the panel, touch, sensor and memory
+       * clock, and the SoC sleeps unless work must go on in the dark. */
+      uint64_t off_for = boot_ms() - off_at;
+      if (off_for < 10000) {
+        ui_hold_awake(0); /* state "on" keeps it up until then */
+        U.off_wait_ms = (int)(10000 - off_for) + 20;
+      } else {
+        int dark_work = net_mode() == 2 || term_busy(); /* hotspot clients, a running command */
+        ui_hold_awake(dark_work); /* taken before asking for sleep, never after */
+        pw_sleep();
+        U.off_wait_ms = dark_work ? 30000 : -1; /* re-check while held; else sleep until a key */
+      }
       continue;
     }
     if (!was_on) { /* woke up: re-lock if it was off long enough */
       was_on = 1;
+      U.off_wait_ms = -1;
+      ui_hold_awake(0);
       set_governor(1);
-      if (now_ms() - off_at >= (uint64_t)S.lock_after_s * 1000) lock_now();
+      if (boot_ms() - off_at >= (uint64_t)S.lock_after_s * 1000) lock_now();
     }
     uint64_t idle_ms = (uint64_t)S.screen_off_s * 1000;
     if (now_ms() - U.last_input > idle_ms) { ui_screen(0); continue; }

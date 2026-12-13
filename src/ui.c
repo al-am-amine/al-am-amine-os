@@ -3,6 +3,7 @@
 #include "unidb.h"
 #include "icons.h"
 #include "settings.h"
+#include "power.h"
 
 #include <dirent.h>
 #include <fcntl.h>
@@ -88,13 +89,17 @@ int ui_init(void) {
     int fd = open(p, O_RDONLY | O_NONBLOCK);
     if (fd < 0) continue;
     ioctl(fd, EVIOCGNAME(sizeof name), name);
-    if (strstr(name, "accelerometer")) { close(fd); continue; } /* handled by the power daemon */
+    if (strstr(name, "accelerometer")) { close(fd); continue; } /* handled by motion.c */
+    /* Android evdev: the kernel holds a wakelock while events wait unread, so a
+     * key that wakes the suspended phone is never lost before we read it */
+    ioctl(fd, _IOW('E', 0x91, int), 1); /* EVIOCSSUSPENDBLOCK (the value is the argument) */
     pfd[ndev].fd = fd;
     pfd[ndev].events = POLLIN;
     ndev++;
   }
   if (d) closedir(d);
   U.screen_on = 1;
+  U.off_wait_ms = -1;
   U.last_input = now_ms();
   U.t = now_ms();
   return 0;
@@ -104,12 +109,20 @@ void ui_screen(int on) {
   if (on == U.screen_on) return;
   U.screen_on = on;
   if (on) {
+    pw_wake(); /* back from early suspend: wait until the panel is powered */
     fb_blank(&U.fb, 0);
     fb_backlight(S.brightness);
   } else {
     fb_backlight(0);
     fb_blank(&U.fb, 1);
   }
+}
+
+void ui_hold_awake(int on) {
+  static int held;
+  if (on == held) return;
+  held = on;
+  pw_hold("alm-shell", on);
 }
 
 /* Power: a short press toggles the screen, holding it opens the power menu.
@@ -165,8 +178,11 @@ int ui_wait(int timeout_ms) {
     if (left < 0) left = 0;
     if (timeout_ms < 0 || left < timeout_ms) timeout_ms = left;
   }
-  int r = poll(all, ndev + (U.screen_on ? nxfd : 0), U.screen_on || pwr_held ? timeout_ms : -1);
+  int r = poll(all, ndev + (U.screen_on ? nxfd : 0), U.screen_on || pwr_held ? timeout_ms : U.off_wait_ms);
   for (int i = 0; i < ndev; i++) pfd[i].revents = all[i].revents;
+  /* asleep and an event came in: hold the phone awake before reading it (the
+   * kernel lets go once the queue is empty); the shell loop releases it */
+  if (!U.screen_on && r > 0) ui_hold_awake(1);
   int any = 0, xany = 0; /* descriptor activity wakes the loop but is not user input */
   for (int i = 0; i < nxfd && U.screen_on; i++) if (all[ndev + i].revents) xany = 1;
   for (int i = 0; i < ndev && r > 0; i++) {

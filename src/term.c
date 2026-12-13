@@ -1,6 +1,7 @@
 /* AL-AM-AMINE Terminal: a VT100/xterm subset emulator on a pty running
  * BusyBox ash, with scrollback, 256 colours, alt screen and an extra-keys row. */
 #define _GNU_SOURCE
+#include <dirent.h>
 #include <errno.h>
 #include <poll.h>
 #include <fcntl.h>
@@ -331,6 +332,38 @@ static void write_rc(void) {
 
 /* open the terminal with CMD typed (run=1: and Enter pressed). Commands are
  * Kali commands: from the plain shell they go through the 'kali' launcher. */
+/* 1 while a command (not just the idle shell) runs in the terminal: a scan or
+ * an install must keep the phone awake after the screen turns off. Looks for
+ * any process in the terminal's session that is not one of the shells. */
+int term_busy(void) {
+  if (pid <= 0) return 0;
+  DIR *d = opendir("/proc");
+  struct dirent *e;
+  int busy = 0;
+  while (d && !busy && (e = readdir(d))) {
+    if (e->d_name[0] < '1' || e->d_name[0] > '9') continue;
+    char p[64], b[512];
+    snprintf(p, sizeof p, "/proc/%s/stat", e->d_name);
+    FILE *f = fopen(p, "r");
+    if (!f) continue;
+    size_t n = fread(b, 1, sizeof b - 1, f);
+    fclose(f);
+    b[n] = 0;
+    char *l = strchr(b, '('), *r = strrchr(b, ')');
+    if (!l || !r) continue;
+    *r = 0;
+    char st;
+    int ppid, pgrp, sid;
+    if (sscanf(r + 1, " %c %d %d %d", &st, &ppid, &pgrp, &sid) != 4 || sid != pid || atoi(e->d_name) == pid) continue;
+    static const char *idle[] = {"sh", "-sh", "bash", "ash", "busybox", "chroot", "su", "login", 0};
+    int shell = 0;
+    for (int i = 0; idle[i]; i++) if (!strcmp(l + 1, idle[i])) shell = 1;
+    if (!shell && st != 'Z') busy = 1;
+  }
+  if (d) closedir(d);
+  return busy;
+}
+
 void term_run(const char *cmd, int run) {
   snprintf(pending, sizeof pending, "%s", cmd);
   pending_run = run;

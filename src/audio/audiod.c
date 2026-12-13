@@ -26,6 +26,7 @@
 #include <time.h>
 #include <unistd.h>
 
+#include "../power.h"
 #include "a2dp.h"
 #include "dsp.h"
 #include "net.h"
@@ -222,10 +223,12 @@ static void *output(void *a) {
       mix_set("Speaker Function", 0);
       routed = -1;
       playing = 0;
+      pw_hold("alm-audio", 0); /* silence: the phone may sleep again */
       continue;
     }
     if (o.fd < 0) {
       if (pcm_open(&o, rate)) { sleep(1); continue; }
+      pw_hold("alm-audio", 1); /* sound plays with the screen off: never suspend under it */
       dirty = 1;
     }
     int j = jack_plugged(), want = om == 1 ? 1 : om == 2 ? 0 : j;

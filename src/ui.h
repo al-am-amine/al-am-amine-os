@@ -59,6 +59,7 @@ typedef struct {
   uint64_t field_t;
   /* screen */
   int screen_on;
+  int off_wait_ms;                            /* screen off: wake the loop after this many ms (-1 = only on input) */
   uint64_t last_input;
 } ui_t;
 
@@ -93,6 +94,7 @@ int  ui_kb_height(void);
 void ui_kb_remember(const char *utf8); /* add to the keyboard's recent symbols */
 int  ui_kb_target(void); /* final keyboard height (no animation): use it to size layouts */
 void ui_screen(int on);
+void ui_hold_awake(int on); /* the shell's wakelock "alm-shell" */
 void ui_drawer_hint(void);
 
 /* design kit */
