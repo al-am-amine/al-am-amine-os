@@ -33,11 +33,11 @@ srcs() {
 if [ "${1:-}" = check ]; then
   HOSTCC=${HOSTCC:-$(command -v cc || command -v gcc || command -v clang || true)}
   if [ -n "$HOSTCC" ]; then
-    "$HOSTCC" -O2 -o out/host_test tests/host_test.c src/vault.c src/audio/dsp.c src/power.c $MONO -lm -pthread
+    "$HOSTCC" -O2 -o out/host_test tests/host_test.c src/vault.c src/audio/dsp.c src/audio/net.c src/power.c $MONO -lm -pthread
     ./out/host_test
   else # no native compiler: build for the phone and run it there
     need_ndk; need_adb
-    "$CC" $CFLAGS -o out/host_test tests/host_test.c src/vault.c src/audio/dsp.c src/power.c $MONO -lm -pthread
+    "$CC" $CFLAGS -o out/host_test tests/host_test.c src/vault.c src/audio/dsp.c src/audio/net.c src/power.c $MONO -lm -pthread
     "$A" push out/host_test /data/local/tmp/ >/dev/null
     "$A" shell "su -c 'export PATH=/data/alm/bin:\$PATH; chmod 755 /data/local/tmp/host_test; /data/local/tmp/host_test'"
   fi

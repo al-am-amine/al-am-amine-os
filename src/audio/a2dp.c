@@ -284,7 +284,7 @@ void a2dp_run(a2dp_sink_fn fn) {
     if (sig >= 0) { is = k; p[k++] = (struct pollfd){sig, POLLIN, 0}; }
     if (media >= 0) { im = k; p[k++] = (struct pollfd){media, POLLIN, 0}; }
     if (sdp_fd >= 0) { id = k; p[k++] = (struct pollfd){sdp_fd, POLLIN, 0}; }
-    if (poll(p, k, 5000) <= 0) continue;
+    if (poll(p, k, sdp_fd < 0 ? 5000 : -1) <= 0) continue; /* a timer only to retry the SDP record */
     if (id >= 0 && p[id].revents) { close(sdp_fd); sdp_fd = -1; } /* bluetoothd restarted: register again */
     if (p[0].revents & POLLIN) {
       struct sockaddr_l2 a;

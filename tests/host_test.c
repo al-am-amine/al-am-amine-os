@@ -9,6 +9,12 @@
 
 #include "../src/audio/dsp.h"
 #include "../src/power.h"
+#include "../src/audio/net.h"
+
+#include <arpa/inet.h>
+#include <netinet/in.h>
+#include <pthread.h>
+#include <sys/socket.h>
 #include "../src/vault.h"
 
 static int fails;
@@ -110,10 +116,57 @@ static void test_power(void) {
   CHECK(d >= 0 && d <= 100, "power: deep sleep share is a percentage");
 }
 
+static volatile int net_frames, net_rate;
+static void net_sink(const float *pcm, int frames, int rate) {
+  (void)pcm;
+  net_frames += frames;
+  net_rate = rate;
+}
+static void *net_thread(void *a) { (void)a; net_run(net_sink); return 0; }
+
+static void scream_send(void) { /* one 16-bit stereo 48 kHz packet of silence to the receiver */
+  uint8_t pkt[5 + 4 * 64] = {1, 16, 2, 3, 0};
+  int s = socket(AF_INET, SOCK_DGRAM, 0);
+  struct sockaddr_in a;
+  memset(&a, 0, sizeof a);
+  a.sin_family = AF_INET;
+  a.sin_port = htons(4010);
+  a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+  sendto(s, pkt, sizeof pkt, 0, (struct sockaddr *)&a, sizeof a);
+  close(s);
+}
+
+static void test_net_audio(void) {
+  pthread_t t;
+  pthread_create(&t, 0, net_thread, 0);
+  pthread_detach(t);
+  usleep(100000);
+  scream_send(); /* off: nobody listens */
+  usleep(100000);
+  CHECK(net_frames == 0, "wifi audio: nothing is heard while off");
+  net_enable(1); /* must wake the receiver at once: it no longer polls */
+  usleep(200000);
+  scream_send();
+  usleep(200000);
+  CHECK(net_frames == 64 && net_rate == 48000, "wifi audio: a packet is heard once on");
+  net_enable(0);
+  usleep(200000);
+  scream_send();
+  usleep(200000);
+  CHECK(net_frames == 64, "wifi audio: off again closes the socket");
+  net_enable(1);
+  usleep(200000);
+  scream_send();
+  usleep(200000);
+  CHECK(net_frames == 128, "wifi audio: and on again listens");
+  net_enable(0);
+}
+
 int main(void) {
   test_vault();
   test_dsp();
   test_power();
+  test_net_audio();
   printf(fails ? "\n%d FAILED\n" : "\nall tests passed\n", fails);
   return fails != 0;
 }

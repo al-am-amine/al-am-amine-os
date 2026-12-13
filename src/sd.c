@@ -19,12 +19,15 @@
 #include <fcntl.h>
 #include <linux/dm-ioctl.h>
 #include <pthread.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/mman.h>
 #include <sys/mount.h>
 #include <sys/ioctl.h>
+#include <sys/socket.h>
+#include <linux/netlink.h>
 #include <sys/stat.h>
 #include <sys/statfs.h>
 #include <sys/syscall.h>
@@ -447,8 +450,48 @@ static void card_gone(void) {
   free_mb = total_mb = 0;
 }
 
+/* Card insertion and removal arrive as kernel uevents, so the watcher sleeps
+ * until one names the card instead of looking every 2 s. */
+static int card_event;
+static void *uevents(void *a) {
+  int s = (int)(intptr_t)a;
+  static char b[2048];
+  for (;;) {
+    ssize_t n = recv(s, b, sizeof b - 1, 0);
+    if (n < 0 && errno == EINTR) continue;
+    if (n <= 0) break;
+    b[n] = 0; /* "add@/devices/.../block/mmcblk1" first */
+    if (!strstr(b, "/block/mmcblk1")) continue;
+    pthread_mutex_lock(&m);
+    card_event = 1;
+    pthread_cond_broadcast(&cv);
+    pthread_mutex_unlock(&m);
+  }
+  close(s);
+  return 0;
+}
+
+static int uevents_start(void) {
+  const char *o = getenv("ALM_SD_DEV");
+  if (o && *o) return 0; /* a test loop device: keep looking every 2 s */
+  int s = socket(AF_NETLINK, SOCK_DGRAM | SOCK_CLOEXEC, NETLINK_KOBJECT_UEVENT);
+  if (s < 0) return 0;
+  struct sockaddr_nl a;
+  memset(&a, 0, sizeof a);
+  a.nl_family = AF_NETLINK;
+  a.nl_groups = 1;
+  pthread_t t;
+  if (bind(s, (struct sockaddr *)&a, sizeof a) || pthread_create(&t, 0, uevents, (void *)(intptr_t)s)) {
+    close(s);
+    return 0;
+  }
+  pthread_detach(t);
+  return 1;
+}
+
 static void *watch(void *a) {
   (void)a;
+  int evented = uevents_start();
   mlock(master, sizeof master);
   mlock(secret, sizeof secret);
   int present = 0;
@@ -480,11 +523,16 @@ static void *watch(void *a) {
       last_backup = time(0);
     }
 
+    /* wake for: the unlock secret, a card uevent, the next backup; without uevents, every 2 s */
     struct timespec ts;
     clock_gettime(CLOCK_REALTIME, &ts);
-    ts.tv_sec += 2; /* card insertion is noticed within 2 s; costs nothing measurable */
+    ts.tv_sec += !evented ? 2 : state == SD_READY ? 60 : 0;
     pthread_mutex_lock(&m);
-    if (!have_secret) pthread_cond_timedwait(&cv, &m, &ts);
+    if (!have_secret && !card_event) {
+      if (evented && state != SD_READY) pthread_cond_wait(&cv, &m);
+      else pthread_cond_timedwait(&cv, &m, &ts);
+    }
+    card_event = 0;
     pthread_mutex_unlock(&m);
   }
   return 0;

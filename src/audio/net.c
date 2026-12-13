@@ -6,8 +6,10 @@
 #include "net.h"
 
 #include <arpa/inet.h>
+#include <fcntl.h>
 #include <netinet/in.h>
 #include <poll.h>
+#include <pthread.h>
 #include <stdio.h>
 #include <string.h>
 #include <sys/socket.h>
@@ -24,7 +26,24 @@ static char from[24];
 static volatile time_t last_rx;
 static int fmt_rate, fmt_bits, fmt_ch;
 
-void net_enable(int on) { enabled = on; }
+/* the receive loop sleeps until a packet or a change of mind: no timer */
+static int wake[2] = {-1, -1};
+static pthread_once_t wake_once = PTHREAD_ONCE_INIT;
+static void wake_init(void) {
+  if (pipe(wake) == 0)
+    for (int i = 0; i < 2; i++) fcntl(wake[i], F_SETFL, O_NONBLOCK), fcntl(wake[i], F_SETFD, FD_CLOEXEC);
+  else wake[0] = wake[1] = -1;
+}
+static void wake_drain(void) {
+  char b[16];
+  while (wake[0] >= 0 && read(wake[0], b, sizeof b) > 0) {}
+}
+
+void net_enable(int on) {
+  enabled = on;
+  pthread_once(&wake_once, wake_init);
+  if (wake[1] >= 0) (void)!write(wake[1], "", 1);
+}
 void net_pin(const char *ip) { struct in_addr a; pinned = ip && *ip && inet_aton(ip, &a) ? a.s_addr : 0; }
 int net_streaming(void) { return enabled && time(0) - last_rx < 2; }
 const char *net_sender(void) { return from; }
@@ -42,10 +61,14 @@ void net_run(net_sink_fn fn) {
   int s = -1;
   static uint8_t pkt[2048];
   static float pcm[2 * 1152];
+  pthread_once(&wake_once, wake_init);
+  int tmo = wake[0] >= 0 ? -1 : 1000; /* no pipe: fall back to looking once a second */
   for (;;) {
     if (!enabled) {
       if (s >= 0) { close(s); s = -1; }
-      sleep(1);
+      struct pollfd w = {wake[0], POLLIN, 0};
+      if (wake[0] >= 0) poll(&w, 1, -1); else sleep(1);
+      wake_drain();
       continue;
     }
     if (s < 0) {
@@ -63,8 +86,10 @@ void net_run(net_sink_fn fn) {
       m.imr_interface.s_addr = htonl(INADDR_ANY);
       setsockopt(s, IPPROTO_IP, IP_ADD_MEMBERSHIP, &m, sizeof m); /* fails while Wi-Fi is down; unicast still works */
     }
-    struct pollfd p = {s, POLLIN, 0};
-    if (poll(&p, 1, 1000) <= 0) continue;
+    struct pollfd p[2] = {{s, POLLIN, 0}, {wake[0], POLLIN, 0}};
+    if (poll(p, wake[0] >= 0 ? 2 : 1, tmo) <= 0) continue;
+    if (p[1].revents) wake_drain();
+    if (!(p[0].revents & POLLIN)) continue;
     struct sockaddr_in src;
     socklen_t sl = sizeof src;
     ssize_t n = recvfrom(s, pkt, sizeof pkt, 0, (struct sockaddr *)&src, &sl);
