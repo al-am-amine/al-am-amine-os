@@ -32,6 +32,7 @@ phone, started by Android's `init` directly from the boot image. No Java, no fra
 | **Network** | Wi-Fi client with DHCP/DNS/NTP, a Wi-Fi hotspot with NAT, ping and tools. |
 | **Symbols** | Search 4,577 symbols and emoji by name. Arabic shaping and right-to-left text in the UI. |
 | **System** | CPU, memory and power at a glance, and a full **self-test** of every layer. Power menu, screenshots, quick panel. |
+| **Power** | Real sleep: with the screen off the panel, touch, sensor and memory clock power down and the phone suspends unless sound plays, the hotspot serves or a command runs. Nothing polls by starting processes. |
 
 The phone has **no SIM and no camera in this build, by design**. It is a security device, not a phone.
 

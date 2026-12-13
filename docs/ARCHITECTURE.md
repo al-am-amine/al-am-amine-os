@@ -16,6 +16,21 @@ alm-shell ─▶ alm-audio (on demand, restarted if it dies), SD card watcher, W
 The ramdisk is tiny and changes rarely. Everything else is on `/data/alm`, so `tools/install.sh` updates the
 system without flashing.
 
+The splash keeps animating until the shell's first frame is ready; the shell then stops it. The shell's boot
+screen opens on the splash's exact picture (`logo_backdrop()` and the same mark, name and place), and the mark and
+name glide into the system check, so the screen never goes dark between the two. boot.sh does its housekeeping at
+nice 10 while that animation plays.
+
+## Power
+
+The kernel is Android's 3.0 with earlysuspend and wakelocks. Ten seconds after the screen turns off (a quick
+re-wake stays instant), the shell writes `mem` to `/sys/power/state`: the panel, touch controller, accelerometer and
+memory clock power down, Wi-Fi enters power save, and the SoC suspends when no wakelock is held (never while USB is
+connected). Wakelocks: `alm-shell` while the hotspot is on or a command runs in the terminal, `alm-audio` while its
+output is open. Input devices use `EVIOCSSUSPENDBLOCK`, so a waking key is never lost. Waking from suspend costs
+~0.5 s while the panel re-initialises. The re-lock delay is measured on `CLOCK_BOOTTIME`, which counts suspended time.
+Background polling slows down with the screen off, and no poll starts a process.
+
 ## The interface (`alm-shell`)
 
 - **Rendering:** software rasteriser into a 480×800 back buffer (`gfx.c`). It does anti-aliased rounded rects with
