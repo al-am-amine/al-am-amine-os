@@ -43,7 +43,7 @@ struct hci_filter { uint32_t type_mask; uint32_t event_mask[2]; uint16_t opcode;
 static int cmd(int s, uint16_t ogf, uint16_t ocf, const void *p, int n, uint8_t *rsp, int cap) {
   uint16_t op = (ogf << 10) | ocf;
   uint8_t b[260] = {0x01, op & 0xff, op >> 8, (uint8_t)n};
-  memcpy(b + 4, p, n);
+  if (n > 0 && p) memcpy(b + 4, p, n);
   if (write(s, b, 4 + n) != 4 + n) { perror("hci write"); return -1; }
   for (int tries = 0; tries < 20; tries++) {
     struct pollfd pf = {s, POLLIN, 0};
@@ -80,7 +80,7 @@ int main(int argc, char **argv) {
   if (bind(s, (struct sockaddr *)&a, sizeof a) < 0) { perror("bind hci0"); return 1; }
   struct hci_filter f = {1u << 4, {0xffffffff, 0xffffffff}, 0}; /* events only */
   setsockopt(s, SOL_HCI, HCI_FILTER, &f, sizeof f);
-  uint8_t r[256];
+  uint8_t r[256] = {0};
   if (argc > 1 && !strcmp(argv[1], "mon")) { /* dump every HCI event (and our view of commands) */
     struct hci_filter fa = {0xffffffff, {0xffffffff, 0xffffffff}, 0};
     setsockopt(s, SOL_HCI, HCI_FILTER, &fa, sizeof fa);
@@ -100,6 +100,7 @@ int main(int argc, char **argv) {
   }
   if (argc > 2 && !strcmp(argv[1], "scan")) {
     uint8_t v = atoi(argv[2]);
+    memset(r, 0, sizeof r);
     int n = cmd(s, 0x03, 0x001a, &v, 1, r, sizeof r);
     printf(n >= 1 && r[0] == 0 ? "OK\n" : "ERR %d %d\n", n, r[0]);
     return 0;

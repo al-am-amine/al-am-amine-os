@@ -197,15 +197,42 @@ static void build_message(const char *qline, char *msg, int cap) {
     k += snprintf(msg + k, cap - k, "  %s  %d dBm  %s\n", nets[i].bssid, nets[i].level, nets[i].ssid);
 }
 
+/* A file in Kali's /tmp, which anyone in Kali may write to: made fresh, never through a
+ * link someone left at that name (root follows links), readable by root only. */
+static int put_private(const char *path, const char *text) {
+  unlink(path);
+  int f = open(path, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0600);
+  if (f < 0) return -1;
+  size_t n = strlen(text);
+  int ok = write(f, text, n) == (ssize_t)n;
+  close(f);
+  if (!ok) unlink(path);
+  return ok ? 0 : -1;
+}
+
+/* curl reads the address from a config file: a bot token or a secret topic in its
+ * arguments would be readable by every process (ps, /proc/<pid>/cmdline) */
+static int curl_url(const char *url, char *const pre[], const char *cfg_path) {
+  char cfg[400];
+  snprintf(cfg, sizeof cfg, "url = \"%s\"\n", url);
+  if (strchr(url, '"') || strchr(url, '\\') || strchr(url, '\n') || put_private(cfg_path, cfg)) return -2;
+  char *a[24];
+  int n = 0;
+  for (int i = 0; pre[i] && n < 20; i++) a[n++] = pre[i];
+  a[n++] = "-K";
+  a[n++] = "/tmp/alm-alert.cfg";
+  a[n] = 0;
+  int rc = curl_run(a, 0, 0);
+  unlink(cfg_path);
+  return rc;
+}
+
 static int deliver(const char *msg) {
   /* the text goes through a file inside the Kali root, never on a command line */
-  char path[200];
+  char path[200], cfgp[200];
   snprintf(path, sizeof path, "%s/tmp/alm-alert.txt", kali_root);
-  FILE *f = fopen(path, "w");
-  if (!f) return -1;
-  fputs(msg, f);
-  fclose(f);
-  chmod(path, 0600);
+  snprintf(cfgp, sizeof cfgp, "%s/tmp/alm-alert.cfg", kali_root);
+  if (put_private(path, msg)) return -1;
   int rc;
   char to[sizeof S.alert_to];
   snprintf(to, sizeof to, "%s", S.alert_to);
@@ -216,12 +243,12 @@ static int deliver(const char *msg) {
     char url[300], chat[80];
     snprintf(url, sizeof url, "https://api.telegram.org/bot%s/sendMessage", to + 3);
     snprintf(chat, sizeof chat, "chat_id=%s", last + 1);
-    char *a[] = {"-fsS", "-m", "25", "--data-urlencode", chat, "--data-urlencode", "text@/tmp/alm-alert.txt", url, 0};
-    rc = curl_run(a, 0, 0);
+    char *a[] = {"-fsS", "-m", "25", "--data-urlencode", chat, "--data-urlencode", "text@/tmp/alm-alert.txt", 0};
+    rc = curl_url(url, a, cfgp);
   } else if (!strncmp(to, "https://", 8) || !strncmp(to, "http://", 7)) {
     char *a[] = {"-fsS", "-m", "25", "-H", "Title: AL-AM-AMINE security alert", "-H", "Priority: urgent", "-H",
-                 "Tags: rotating_light", "--data-binary", "@/tmp/alm-alert.txt", to, 0};
-    rc = curl_run(a, 0, 0);
+                 "Tags: rotating_light", "--data-binary", "@/tmp/alm-alert.txt", 0};
+    rc = curl_url(to, a, cfgp);
   } else {
     rc = -2;
   }
@@ -275,7 +302,15 @@ static void *worker(void *a) {
     struct timespec ts;
     clock_gettime(CLOCK_REALTIME, &ts);
     ts.tv_sec += 30;
-    while (!kick) if (pthread_cond_timedwait(&gc, &gm, &ts)) break;
+    /* nothing queued: sleep until an event (no 30 s wake-ups for nothing) */
+    while (!kick) {
+      pthread_mutex_unlock(&gm);
+      int q = guard_queued();
+      pthread_mutex_lock(&gm);
+      if (kick) break;
+      if (!q) pthread_cond_wait(&gc, &gm);
+      else if (pthread_cond_timedwait(&gc, &gm, &ts)) break;
+    }
     kick = 0;
     pthread_mutex_unlock(&gm);
     flush_queue();

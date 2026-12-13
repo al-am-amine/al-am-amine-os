@@ -9,6 +9,7 @@
  * Failed attempts are persisted (lock.fail) and cost an exponential wait,
  * so rebooting does not reset the counter. */
 #include "lock.h"
+#include "rand.h"
 #include "sd.h"
 
 #include <fcntl.h>
@@ -68,18 +69,16 @@ static int unhex(uint8_t *b, const char *s, int n) {
   return 0;
 }
 
-static void rnd(uint8_t *p, int n) {
-  FILE *f = fopen("/dev/urandom", "rb");
-  if (f) { fread(p, 1, n, f); fclose(f); }
-}
-
-static void kdf(uint8_t out[32], const char *pin, const uint8_t salt[16], uint32_t blocks, uint32_t passes) {
+/* 0, or -1 when the 8 MiB of Argon2 work memory is not there (the check did not run) */
+static int kdf(uint8_t out[32], const char *pin, const uint8_t salt[16], uint32_t blocks, uint32_t passes) {
   void *work = malloc((size_t)blocks * 1024);
+  if (!work) return -1;
   crypto_argon2_config cfg = {CRYPTO_ARGON2_I, blocks, passes, 1};
   crypto_argon2_inputs in = {(const uint8_t *)pin, salt, (uint32_t)strlen(pin), 16};
   crypto_argon2(out, 32, work, cfg, in, crypto_argon2_no_extras);
   crypto_wipe(work, (size_t)blocks * 1024);
   free(work);
+  return 0;
 }
 
 int lock_has_code(void) { return access(CONF, F_OK) == 0; }
@@ -90,9 +89,9 @@ static int store(const char *pin) {
   uint8_t salt[16], h[32];
   char in[MAXLEN + 8];
   tagged(in, sizeof in, new_type, pin);
-  rnd(salt, 16);
-  kdf(h, in, salt, BLOCKS, PASSES);
+  int bad = alm_random(salt, 16) || kdf(h, in, salt, BLOCKS, PASSES);
   crypto_wipe(in, sizeof in);
+  if (bad) { crypto_wipe(h, 32); return -1; } /* never a code under a predictable salt */
   char sh[33], hh[65];
   hex(sh, salt, 16);
   hex(hh, h, 32);
@@ -124,6 +123,7 @@ static int read_conf(int *type, unsigned *blocks, unsigned *passes, char *sh, ch
   return ok && *type >= 0 && *type <= 3 ? 0 : -1;
 }
 
+/* 1 the owner's code, 0 not, -2 the check could not run (no memory) */
 static int verify(const char *pin) {
   if (!lock_has_code()) return 1;
   char sh[40], hh[80], in[MAXLEN + 8];
@@ -135,8 +135,9 @@ static int verify(const char *pin) {
     return 0;
   if (v2) tagged(in, sizeof in, type, pin);
   else snprintf(in, sizeof in, "%s", pin);
-  kdf(got, in, salt, blocks, passes);
+  int ran = kdf(got, in, salt, blocks, passes) == 0;
   crypto_wipe(in, sizeof in);
+  if (!ran) return -2;
   int good = crypto_verify32(got, want) == 0;
   crypto_wipe(got, 32);
   return good;
@@ -150,10 +151,16 @@ static void fails(int *n, long long *t) {
   FILE *f = fopen(FAILF, "r");
   if (f) { fscanf(f, "%d %lld", n, t); fclose(f); }
 }
+/* on disk before the answer is known: cutting the power after seeing "wrong" must not undo the count */
 static void fails_set(int n) {
   if (!n) { unlink(FAILF); return; }
-  FILE *f = fopen(FAILF, "w");
-  if (f) { fprintf(f, "%d %lld\n", n, (long long)time(0)); fclose(f); }
+  int f = open(FAILF ".tmp", O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0600);
+  if (f < 0) return;
+  char b[48];
+  int k = snprintf(b, sizeof b, "%d %lld\n", n, (long long)time(0));
+  int ok = write(f, b, k) == k && fsync(f) == 0;
+  close(f);
+  if (ok) syscall(__NR_rename, FAILF ".tmp", FAILF);
 }
 static int wait_left(void) {
   int n;
@@ -257,7 +264,15 @@ static void *kdf_job(void *a) {
   int r = 0;
   if (mode == L_ENTER || mode == L_OLD) {
     if (!(mode == L_ENTER && S.guard) && wait_left()) r = -1;
-    else r = verify(code);
+    else {
+      int n;
+      long long t;
+      fails(&n, &t);
+      fails_set(n + 1); /* counted first, cleared below if it was the owner */
+      r = verify(code);
+      if (r == 1) fails_set(0);
+      else if (r == -2) fails_set(n); /* not a guess: the check did not run */
+    }
     if (r == 1 && lock_has_code()) { /* the owner: the SD card may open now (its own thread) */
       char in[MAXLEN + 8];
       tagged(in, sizeof in, cur_type, code);
@@ -287,6 +302,7 @@ static void submit(int kres) {
      * the threshold lands in the decoy (each try costs a screen-off cycle plus
      * the Argon2 check, so guessing stays hopeless); without it, the classic
      * exponential wait applies */
+    if (kres == -2) { shake("Not enough memory - try again"); return; }
     if (kres < 0) return; /* still in the brute-force wait */
     if (kres) {
       fails_set(0);
@@ -296,12 +312,11 @@ static void submit(int kres) {
       changing = 0;
       msg[0] = 0;
     } else {
-      int n;
+      int n; /* this try is already counted (kdf_job) */
       long long t;
       fails(&n, &t);
-      fails_set(n + 1);
-      if (mode == L_ENTER && S.guard && n + 1 >= S.guard_tries) { spring_trap(); return; }
-      shake(n + 1 >= 5 ? "Too many tries - locked for a while" : cur_type == LOCK_PATTERN ? "Wrong pattern" : cur_type == LOCK_PASSWORD ? "Wrong password" : cur_type == LOCK_KNOCK ? "Wrong knock" : "Wrong PIN");
+      if (mode == L_ENTER && S.guard && n >= S.guard_tries) { spring_trap(); return; }
+      shake(n >= 5 ? "Too many tries - locked for a while" : cur_type == LOCK_PATTERN ? "Wrong pattern" : cur_type == LOCK_PASSWORD ? "Wrong password" : cur_type == LOCK_KNOCK ? "Wrong knock" : "Wrong PIN");
     }
   } else if (mode == L_NEW1) {
     int n = strlen(code);

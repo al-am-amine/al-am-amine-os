@@ -12,6 +12,7 @@
 #include <unistd.h>
 
 #include "../third_party/monocypher/monocypher.h"
+#include "rand.h"
 
 vault_t V;
 const char *vault_kind_name[V_NKIND] = {"login", "email", "key", "note", "card"};
@@ -24,16 +25,6 @@ static const char MAGIC[6] = {'A', 'L', 'M', 'V', '1', '\n'};
 #define KDF_BLOCKS 16384 /* 16 MiB of RAM per guess */
 #define KDF_PASSES 3
 
-static void rnd(void *p, size_t n) {
-  int f = open("/dev/urandom", O_RDONLY);
-  size_t got = 0;
-  while (f >= 0 && got < n) {
-    ssize_t r = read(f, (char *)p + got, n - got);
-    if (r <= 0) break;
-    got += r;
-  }
-  if (f >= 0) close(f);
-}
 
 /* NDK r28 bionic implements rename() with renameat2, which kernel 3.0 lacks */
 static int krename(const char *a, const char *b) { return syscall(__NR_rename, a, b); }
@@ -80,10 +71,12 @@ static size_t serialize(uint8_t **out) {
   size_t cap = 64, n = 0;
   for (int i = 0; i < V.n; i++) cap += sizeof(ventry_t) + 64;
   char *b = malloc(cap);
+  if (!b) { *out = 0; return 0; }
   b[0] = 0;
   for (int i = 0; i < V.n; i++) {
     ventry_t *e = &V.e[i];
     clean(e->title); clean(e->user); clean(e->pass); clean(e->url); clean(e->notes);
+    if (n >= cap) break;
     n += snprintf(b + n, cap - n, "%s\x1f%s\x1f%s\x1f%s\x1f%s\x1f%s\x1f%u\x1f%lld\x1e", vault_kind_name[e->kind], e->title,
                   e->user, e->pass, e->url, e->notes, e->uses, (long long)e->updated);
   }
@@ -132,12 +125,20 @@ int vault_save(void) {
   if (!V.unlocked) return -1;
   uint8_t *plain;
   size_t n = serialize(&plain);
+  if (!plain) return -2;
+  if (n > (size_t)-1 - HDR - 1) n = 0;
   uint8_t *buf = malloc(HDR + n + 1);
+  /* a fresh nonce every save: a repeated one under the same key would expose the vault */
+  if (!buf || alm_random(buf + OFF_NONCE, 24)) {
+    crypto_wipe(plain, n);
+    free(plain);
+    free(buf);
+    return -2;
+  }
   memcpy(buf, MAGIC, 6);
   put32(buf + 6, V.blocks);
   put32(buf + 10, V.passes);
   memcpy(buf + 14, V.salt, 16);
-  rnd(buf + OFF_NONCE, 24);
   put32(buf + OFF_LEN, (uint32_t)n);
   uint8_t ad[HDR - 16];
   make_ad(ad, buf);
@@ -162,8 +163,9 @@ static int load(const char *master) {
   int f = open(V.path, O_RDONLY);
   if (f < 0) return -2;
   struct stat st;
-  fstat(f, &st);
+  if (fstat(f, &st) || st.st_size < HDR || st.st_size > 64 << 20) { close(f); return -2; }
   uint8_t *buf = malloc(st.st_size + 1);
+  if (!buf) { close(f); return -2; }
   ssize_t got = read(f, buf, st.st_size);
   close(f);
   if (got != st.st_size || got < HDR || memcmp(buf, MAGIC, 6)) { free(buf); return -2; }
@@ -179,6 +181,7 @@ static int load(const char *master) {
   uint8_t ad[HDR - 16];
   make_ad(ad, buf);
   char *plain = malloc(n + 1);
+  if (!plain) { crypto_wipe(V.key, 32); free(buf); return -2; }
   int bad = crypto_aead_unlock((uint8_t *)plain, buf + OFF_MAC, V.key, buf + OFF_NONCE, ad, sizeof ad, buf + HDR, n);
   free(buf);
   if (bad) {
@@ -204,12 +207,19 @@ static void fail_read(int *n, long long *t) {
   if (f) { fscanf(f, "%d %lld", n, t); fclose(f); }
 }
 
+/* written and flushed before the guess is checked (see vault_unlock) */
 static void fail_write(int n) {
-  char p[160];
+  char p[160], t[168];
   snprintf(p, sizeof p, "%s.fail", V.path);
   if (!n) { unlink(p); return; }
-  FILE *f = fopen(p, "w");
-  if (f) { fprintf(f, "%d %lld\n", n, (long long)time(0)); fclose(f); }
+  snprintf(t, sizeof t, "%s.tmp", p);
+  int f = open(t, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0600);
+  if (f < 0) return;
+  char b[48];
+  int k = snprintf(b, sizeof b, "%d %lld\n", n, (long long)time(0));
+  int ok = write(f, b, k) == k && fsync(f) == 0;
+  close(f);
+  if (ok) krename(t, p);
 }
 
 int vault_fail_delay(void) {
@@ -225,7 +235,7 @@ int vault_fail_delay(void) {
 /* --------------------------------------------------------------- public */
 
 int vault_create(const char *master) {
-  rnd(V.salt, 16);
+  if (alm_random(V.salt, 16)) return -2;
   V.blocks = KDF_BLOCKS;
   V.passes = KDF_PASSES;
   if (derive(master)) return -2;
@@ -236,17 +246,18 @@ int vault_create(const char *master) {
 
 int vault_unlock(const char *master) {
   if (vault_fail_delay() > 0) return -3;
+  /* the try counts before the answer is known: pulling the battery on a wrong
+   * guess must not give the guess back */
+  int n;
+  long long t;
+  fail_read(&n, &t);
+  fail_write(n + 1);
   int r = load(master);
   if (r == 0) {
     V.unlocked = 1;
     fail_write(0);
     vault_sort();
-  } else if (r == -1) {
-    int n;
-    long long t;
-    fail_read(&n, &t);
-    fail_write(n + 1);
-  }
+  } else if (r != -1) fail_write(n); /* the file could not be read: not a guess */
   return r;
 }
 
@@ -259,11 +270,26 @@ void vault_lock(void) {
 
 int vault_change_master(const char *master) {
   if (!V.unlocked) return -1;
-  rnd(V.salt, 16);
+  uint8_t salt[16], old_salt[16], old_key[32];
+  if (alm_random(salt, 16)) return -2;
+  /* the old salt, cost and key come back if the new key cannot be made: a new salt saved
+   * next to the old key would leave a vault nobody can open */
+  uint32_t ob = V.blocks, op = V.passes;
+  memcpy(old_salt, V.salt, 16);
+  memcpy(old_key, V.key, 32);
+  memcpy(V.salt, salt, 16);
   V.blocks = KDF_BLOCKS;
   V.passes = KDF_PASSES;
-  if (derive(master)) return -2;
-  return vault_save();
+  int r = derive(master);
+  if (!r) r = vault_save();
+  if (r) {
+    memcpy(V.salt, old_salt, 16);
+    memcpy(V.key, old_key, 32);
+    V.blocks = ob;
+    V.passes = op;
+  }
+  crypto_wipe(old_key, 32);
+  return r;
 }
 
 ventry_t *vault_add(void) {
@@ -298,7 +324,9 @@ void vault_genpass(char *out, int len, int symbols) {
   if (len > 255) len = 255;
   for (int i = 0; i < len; i++) {
     uint8_t v;
-    do rnd(&v, 1); while (v >= 256 - 256 % m); /* reject to avoid modulo bias */
+    do {
+      if (alm_random(&v, 1)) { out[0] = 0; return; } /* no password rather than a weak one */
+    } while (v >= 256 - 256 % m); /* reject to avoid modulo bias */
     out[i] = set[v % m];
   }
   out[len] = 0;

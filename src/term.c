@@ -383,7 +383,8 @@ static void spawn(void) {
   pid = fork();
   if (pid == 0) {
     setsid();
-    int s = open(sname, O_RDWR);
+    int s = sname ? open(sname, O_RDWR) : -1;
+    if (s < 0) _exit(127);
     ioctl(s, TIOCSCTTY, 0);
     dup2(s, 0); dup2(s, 1); dup2(s, 2);
     if (s > 2) close(s);
@@ -762,7 +763,14 @@ static void term_draw(void) {
   if (ui_button(ui_id("t-back", 0), (rect_t){2, 42, 50, 42}, "\xe2\x80\xb9", B_GHOST)) { app_pop(); return; }
   char tt[48];
   snprintf(tt, sizeof tt, "%s", title);
-  while (text_width(F_UI, 20, tt) > U.fb.w - 54 - 234 && strlen(tt) > 4) { tt[strlen(tt) - 4] = 0; strcat(tt, "..."); }
+  /* shorten by whole characters: cutting a UTF-8 sequence drew a broken glyph (Arabic titles) */
+  while (text_width(F_UI, 20, tt) > U.fb.w - 54 - 234 && strlen(tt) > 4) {
+    size_t L = strlen(tt);
+    if (L > 3 && !strcmp(tt + L - 3, "...")) L -= 3;
+    do L--; while (L > 0 && ((unsigned char)tt[L] & 0xC0) == 0x80);
+    tt[L] = 0;
+    strcat(tt, "...");
+  }
   text(&U.fb, F_UI, 20, 54, 53, tt, C_TEXT, 255);
   int kbon = U.focus == ui_id("term", 0);
   if (ui_button(ui_id("t-new", 0), (rect_t){U.fb.w - 230, 44, 44, 38}, "+", B_NORMAL)) {

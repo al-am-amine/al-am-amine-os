@@ -160,7 +160,9 @@ int wifi_scan_results(wifi_net_t *v, int max) {
 static void quote(char *out, int cap, const char *s) {
   int k = 0;
   out[k++] = '"';
-  for (; *s && k < cap - 3; s++) if (*s != '"' && *s != '\n') out[k++] = *s;
+  /* wpa_supplicant ends a quoted value at its LAST quote, so quotes inside a password are
+   * kept (dropping them made such passwords fail); line breaks would end the command */
+  for (; *s && k < cap - 3; s++) if (*s != '\n' && *s != '\r') out[k++] = *s;
   out[k++] = '"';
   out[k] = 0;
 }
@@ -276,6 +278,8 @@ static void reload_driver(const char *fw) {
 int wifi_ap_on(const char *ssid, const char *psk) {
   if (access("/system/bin/hostapd", X_OK) != 0) return -3;
   if (!psk || strlen(psk) < 8 || strlen(psk) > 63) return -2;
+  /* one line each in hostapd.conf: a line break would add settings of its own */
+  if (!ssid || !*ssid || strlen(ssid) > 32 || strpbrk(ssid, "\r\n") || strpbrk(psk, "\r\n")) return -2;
   if (wifi_running()) wifi_off();
   wifi_ap_off();
   reload_driver("bcmdhd_apsta.bin");

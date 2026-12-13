@@ -274,4 +274,8 @@ T = {
 "Vault is full": "الخزنة ممتلئة", "Save failed": "فشل الحفظ", "Saved": "تم الحفظ", "Vault locked (idle)": "قُفلت الخزنة (خمول)",
 "Since unplugged": "منذ فصل الشاحن", "%d%% in %lluh %02llum  ·  asleep %d%%": "%d%% خلال %llu سا %02llu د  ·  نوم %d%%",
 "Deep sleep": "النوم العميق", "%d%% of uptime": "%d%% من مدة التشغيل",
+# ---- review 2026-12-13
+"Not enough memory - try again": "الذاكرة غير كافية - أعد المحاولة",
+"Card key not moved to the new code": "لم يُنقل مفتاح البطاقة إلى الرمز الجديد",
+"No randomness for the card key": "تعذّر توليد مفتاح عشوائي للبطاقة",
 }

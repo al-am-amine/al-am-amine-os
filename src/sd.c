@@ -3,6 +3,8 @@
  * The card is never used in the clear. Layout of the whole card:
  *   sector 0..7   header: magic, Argon2 salt, the card's 256-bit volume key
  *                 sealed with XChaCha20-Poly1305
+ *   sector 8..15  a copy of the header, written (and flushed) first, so a
+ *                 power cut while the key is re-sealed never loses the card
  *   sector 2048.. dm-crypt (aes-cbc-essiv:sha256) holding one ext4 volume
  * The sealing key is BLAKE2b(device secret on /data, Argon2(owner secret)):
  * the card alone is useless even to someone who knows the code, and the phone
@@ -37,6 +39,7 @@
 #include <unistd.h>
 
 #include "../third_party/monocypher/monocypher.h"
+#include "rand.h"
 
 #define MNT "/sdcard"
 #define DEVKEY "/data/alm/sd.key"
@@ -95,10 +98,6 @@ void sd_on_new_code(const char *s) { hand_over(s, 1); }
 
 /* ------------------------------------------------------------ helpers */
 
-static void rnd(uint8_t *p, int n) {
-  int f = open("/dev/urandom", O_RDONLY);
-  if (f >= 0) { if (read(f, p, n) != n) {} close(f); }
-}
 
 static int run(const char *const argv[]) {
   pid_t p = fork();
@@ -130,7 +129,7 @@ static int device_key(uint8_t k[32], int create) {
     return ok ? 0 : -1;
   }
   if (!create) return -1;
-  rnd(k, 32);
+  if (alm_random(k, 32)) return -1;
   f = open(DEVKEY ".tmp", O_WRONLY | O_CREAT | O_TRUNC, 0600);
   if (f < 0) return -1;
   int ok = write(f, k, 32) == 32 && fsync(f) == 0;
@@ -190,22 +189,28 @@ static int find_card(void) {
   return sectors > DATA_OFF + 65536; /* at least ~33 MB */
 }
 
-static int read_hdr(hdr_t *h) {
+/* copy 0 = the header at the start, 1 = its copy right after it */
+static int read_hdr_at(hdr_t *h, int copy) {
   int f = open(rawdev, O_RDONLY);
   if (f < 0) return -1;
-  int ok = pread(f, h, sizeof *h, 0) == (ssize_t)sizeof *h;
+  int ok = pread(f, h, sizeof *h, (off_t)copy * HDR_SIZE) == (ssize_t)sizeof *h;
   close(f);
   return ok && !memcmp(h->magic, MAGIC, 8) && h->blocks >= 8 && h->blocks <= 65536 && h->passes >= 1 && h->passes <= 8 ? 0 : -1;
 }
 
+static int read_hdr(hdr_t *h) { return read_hdr_at(h, 0) && read_hdr_at(h, 1) ? -1 : 0; }
+
 static int write_hdr(const hdr_t *h) {
   uint8_t blk[HDR_SIZE];
-  rnd(blk, sizeof blk); /* the unused part looks like the rest of the card */
+  if (alm_random(blk, sizeof blk)) return -1; /* the unused part looks like the rest of the card */
   memcpy(blk, h, sizeof *h);
   int f = open(rawdev, O_WRONLY);
   if (f < 0) return -1;
-  int ok = pwrite(f, blk, sizeof blk, 0) == (ssize_t)sizeof blk && fsync(f) == 0;
+  /* the copy first: whichever write a power cut interrupts, the other holds a whole header */
+  int ok = pwrite(f, blk, sizeof blk, HDR_SIZE) == (ssize_t)sizeof blk && fsync(f) == 0 &&
+           pwrite(f, blk, sizeof blk, 0) == (ssize_t)sizeof blk && fsync(f) == 0;
   close(f);
+  crypto_wipe(blk, sizeof blk);
   return ok ? 0 : -1;
 }
 
@@ -392,11 +397,15 @@ static int open_card(const uint8_t key[32]) {
 static void unlock_card(const char *sec) {
   hdr_t h;
   uint8_t sk[32], key[32];
-  if (read_hdr(&h)) return;
-  set(SD_BUSY, "Opening card...");
-  if (seal_key(sk, sec, h.salt, h.blocks, h.passes, 0)) { set(SD_LOCKED, "Card belongs to another device"); return; }
-  int bad = crypto_aead_unlock(key, h.mac, sk, h.nonce, (const uint8_t *)MAGIC, 8, h.sealed, 32);
-  crypto_wipe(sk, 32);
+  int bad = 1, seen = 0;
+  for (int copy = 0; copy < 2 && bad; copy++) { /* the header, then its copy */
+    if (read_hdr_at(&h, copy)) continue;
+    if (!seen++) set(SD_BUSY, "Opening card...");
+    if (seal_key(sk, sec, h.salt, h.blocks, h.passes, 0)) break;
+    bad = crypto_aead_unlock(key, h.mac, sk, h.nonce, (const uint8_t *)MAGIC, 8, h.sealed, 32);
+    crypto_wipe(sk, 32);
+  }
+  if (!seen) return;
   if (bad) { set(SD_LOCKED, "Card belongs to another device"); return; }
   if (open_card(key)) { crypto_wipe(key, 32); return; }
   memcpy(master, key, 32);
@@ -407,29 +416,29 @@ static void unlock_card(const char *sec) {
   backup();
 }
 
-static void seal(const char *sec, int create) {
+static int seal(const char *sec, int create) {
   hdr_t h;
   uint8_t sk[32];
   memset(&h, 0, sizeof h);
   memcpy(h.magic, MAGIC, 8);
   h.blocks = KDF_BLOCKS;
   h.passes = KDF_PASSES;
-  rnd(h.salt, 16);
-  rnd(h.nonce, 24);
-  if (seal_key(sk, sec, h.salt, h.blocks, h.passes, create)) return;
+  if (alm_random(h.salt, 16) || alm_random(h.nonce, 24)) return -1;
+  if (seal_key(sk, sec, h.salt, h.blocks, h.passes, create)) return -1;
   crypto_aead_lock(h.sealed, h.mac, sk, h.nonce, (const uint8_t *)MAGIC, 8, master, 32);
   crypto_wipe(sk, 32);
-  write_hdr(&h);
+  int r = write_hdr(&h);
+  crypto_wipe(&h, sizeof h);
+  return r;
 }
 
 static void prepare_card(const char *sec) {
   armed = 0;
   set(SD_BUSY, "Encrypting card...");
-  rnd(master, 32);
+  if (alm_random(master, 32)) { set(SD_ERROR, "No randomness for the card key"); return; }
   master_ok = 1;
-  seal(sec, 1);
-  hdr_t h;
-  if (read_hdr(&h)) { master_ok = 0; crypto_wipe(master, 32); set(SD_ERROR, "Card is read-only or faulty"); return; }
+  /* checked: an old header still on the card must not pass for the new one */
+  if (seal(sec, 1)) { master_ok = 0; crypto_wipe(master, 32); set(SD_ERROR, "Card is read-only or faulty"); return; }
   char dev[48];
   if (dm_open(master, dev, sizeof dev)) { set(SD_ERROR, "Card encryption failed"); return; }
   set(SD_BUSY, "Formatting card...");
@@ -512,7 +521,7 @@ static void *watch(void *a) {
     if (got) { memcpy(sec, secret, sizeof sec); crypto_wipe(secret, sizeof secret); have_secret = 0; }
     pthread_mutex_unlock(&m);
     if (got) {
-      if (present && is_new && master_ok) seal(sec, 0);
+      if (present && is_new && master_ok && seal(sec, 0)) set(SD_ERROR, "Card key not moved to the new code");
       else if (present && armed && state != SD_READY) prepare_card(sec); /* the owner chose to erase it */
       else if (present && state == SD_LOCKED) unlock_card(sec);
       crypto_wipe(sec, sizeof sec);

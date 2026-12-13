@@ -54,9 +54,9 @@ int hid_type(const char *text, char *reply, int cap) {
 }
 
 int hid_status(int *connected) {
-  char r[96];
+  char r[96] = "";
   *connected = 0;
   if (hid_cmd("STATUS\n", r, sizeof r)) return -1;
-  *connected = r[3] == '1';
+  *connected = strlen(r) > 3 && r[3] == '1';
   return 0;
 }
