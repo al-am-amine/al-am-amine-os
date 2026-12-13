@@ -832,10 +832,16 @@ static int pid1(char **argv) {
   mount("tmpfs", "/tmp", "tmpfs", 0, 0);
   symlink("/system/etc", "/etc");
   wr("/proc/sys/kernel/hostname", "al-am-amine");
-  if (wait_for(SYSTEM_DEV, 5000) || mount(SYSTEM_DEV, "/system", "ext4", MS_RDONLY, 0))
+  /* without /system nothing runs, and without /data the boot count cannot be kept (the health
+   * check would then reboot for ever): Android's init, which knows how to report it */
+  if (wait_for(SYSTEM_DEV, 5000) || mount(SYSTEM_DEV, "/system", "ext4", MS_RDONLY, 0)) {
     say("cannot mount /system: %s", strerror(errno));
-  if (wait_for(DATA_DEV, 5000) || mount(DATA_DEV, "/data", "ext4", MS_NOSUID | MS_NODEV | MS_NOATIME, 0))
+    fallback_to_android("no /system", argv);
+  }
+  if (wait_for(DATA_DEV, 5000) || mount(DATA_DEV, "/data", "ext4", MS_NOSUID | MS_NODEV | MS_NOATIME, 0)) {
     say("cannot mount /data: %s", strerror(errno));
+    fallback_to_android("no /data", argv);
+  }
   /* Boots that never reached the shell's first frame are counted here (the shell deletes the
    * count). After 3 in a row this init stands aside for good, until init.disabled is removed. */
   if (access("/data/alm/init.disabled", F_OK) == 0) fallback_to_android("/data/alm/init.disabled", argv);
@@ -974,6 +980,53 @@ int main(int argc, char **argv) {
   }
   /* setprop -> our property_service, in a private mount namespace (the running init's socket is
    * left alone): alm-init service-test "setprop a b; getprop a" */
+  /* the real thing, out of harm's way: in a private mount namespace a fresh tmpfs /dev is filled
+   * as at boot (nodes, owners, modes, links), then every device node of the running /dev is
+   * looked up in it: alm-init devtest */
+  if (argc > 1 && !strcmp(argv[1], "devtest")) {
+    dry = 0;
+    const char *old = "/data/local/tmp/.alm-olddev";
+    mkdir(old, 0700);
+    if (unshare(CLONE_NEWNS) < 0 || mount(0, "/", 0, MS_REC | MS_PRIVATE, 0) < 0) { perror("namespace"); return 1; }
+    if (mount("/dev", old, 0, MS_BIND | MS_REC, 0) < 0) { perror("bind"); return 1; }
+    if (mount("tmpfs", "/dev", "tmpfs", MS_NOSUID, "mode=0755") < 0) { perror("tmpfs"); return 1; }
+    umask(0);
+    load_rules("/ueventd.rc");
+    load_rules("/ueventd.sc6820i.rc");
+    uint64_t t0 = now_ms();
+    input_nodes();
+    coldboot("/sys/devices", 0);
+    printf("built %d devices in %llu ms\n", ncold, (unsigned long long)(now_ms() - t0));
+    int same = 0, bad = 0;
+    char cmd[256];
+    snprintf(cmd, sizeof cmd, "/data/alm/bin/busybox find %s -type c -o -type b", old);
+    FILE *f = popen(cmd, "r");
+    char line[256];
+    while (f && fgets(line, sizeof line, f)) {
+      line[strcspn(line, "\n")] = 0;
+      const char *rel = line + strlen(old);
+      if (!strncmp(rel, "/pts/", 5)) continue; /* terminals: made by devpts, not by init */
+      char np[256];
+      snprintf(np, sizeof np, "/dev%s", rel);
+      struct stat a, b;
+      if (stat(line, &a) < 0) continue;
+      if (stat(np, &b) < 0) { printf("MISSING %s\n", np); bad++; continue; }
+      if ((a.st_mode & S_IFMT) != (b.st_mode & S_IFMT) || a.st_rdev != b.st_rdev || (a.st_mode & 07777) != (b.st_mode & 07777) ||
+          a.st_uid != b.st_uid || a.st_gid != b.st_gid) {
+        printf("DIFFERS %s: now %o %u:%u %d:%d, ours %o %u:%u %d:%d\n", np, a.st_mode & 07777, a.st_uid, a.st_gid, major(a.st_rdev),
+               minor(a.st_rdev), b.st_mode & 07777, b.st_uid, b.st_gid, major(b.st_rdev), minor(b.st_rdev));
+        bad++;
+      } else same++;
+    }
+    if (f) pclose(f);
+    printf("%d identical, %d different\n", same, bad);
+    snprintf(cmd, sizeof cmd, "/data/alm/bin/busybox ls -la /dev/net /dev/mapper /dev/block/platform/*/by-name 2>&1 | /data/alm/bin/busybox head -12");
+    system(cmd);
+    umount2("/dev", MNT_DETACH);
+    umount2(old, MNT_DETACH);
+    rmdir(old);
+    return bad != 0;
+  }
   if (argc > 2 && !strcmp(argv[1], "service-test")) {
     dry = 0;
     if (unshare(CLONE_NEWNS) < 0 || mount(0, "/", 0, MS_REC | MS_PRIVATE, 0) < 0) { perror("namespace"); return 1; }

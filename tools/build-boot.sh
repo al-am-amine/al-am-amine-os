@@ -42,5 +42,7 @@ for f in Roboto-Regular.ttf Roboto-Light.ttf DroidSansMono.ttf; do
   else echo "font $f not found: put it in fonts/ or connect the phone"; exit 1; fi
 done
 
+# with our own init a crash must reboot (and be counted), never hang: panic=5
+[ $OWN = 1 ] && export ALM_CMDLINE="panic=5"
 "$PY" tools/mkboot.py out/rd "$STOCK" out/alm-boot.img
 echo "out/alm-boot.img ready — flash it with the steps in docs/INSTALL.md"

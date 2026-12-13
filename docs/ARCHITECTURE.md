@@ -31,9 +31,22 @@ Android's. It does only what this system uses from Android's init and ueventd:
 
 Ways back, with no PC needed: hold **Volume Down** while the phone starts and Android's init (kept as
 `/init.android`, reading the same `init.rc`) runs instead. After three boots in a row that never reach the shell's
-first frame, alm-init stands aside by itself (`/data/alm/init.disabled`; delete it to try again). On a running
-phone, `alm-init coldboot` lists device nodes that would differ from the current `/dev`, and
-`alm-init props-test /system/bin/getprop` checks the property area with Android's own reader.
+first frame, alm-init stands aside by itself (`/data/alm/init.disabled`; delete it to try again). A boot is
+counted as good 90 s in, when the shell has drawn and (on a cable, with adb on) USB is configured; otherwise
+alm-init reboots and counts the try. If `/system` or `/data` cannot be mounted it hands over to Android's init at
+once, and the kernel gets `panic=5` so a crash reboots (and is counted) instead of hanging. The stock Android in
+the RECOVERY slot stays the last resort, with a copy of the previous boot image in `/data/alm/rollback/`.
+
+Checks on a running phone, none of which touch the running system:
+- `alm-init coldboot` lists device nodes that would differ from the current `/dev`;
+- `alm-init devtest` builds a whole `/dev` for real in a private mount namespace and compares every node
+  (type, number, mode, owner) with the running one;
+- `alm-init props-test /system/bin/getprop` checks the property area with Android's own reader;
+- `alm-init service-test "setprop a b; getprop a"` runs commands against its own property service.
+
+Measured on the GT-S7262 (2026-12-13), booted by alm-init: 227 of 227 device nodes identical to what Android's
+ueventd made, coldboot 198 ms, adbd/shell/audio up at 2.8/2.9/3.2 s (the same as with Android's init), Bluetooth,
+A2DP, Wi-Fi (firmware load), setprop/getprop and orphan reaping working, health check "boot good".
 
 What still comes from Android after this: the 3.0 kernel (it is the hardware driver layer; Samsung's source would
 be needed to rebuild it), adbd, and the daemons kept in `tools/system-keep.txt`. Each is replaced on its own.

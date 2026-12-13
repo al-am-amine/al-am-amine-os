@@ -80,7 +80,9 @@ def main():
     hdr = b"ANDROID!" + struct.pack("<10I", len(kernel), KERNEL_ADDR, len(ramdisk), RAMDISK_ADDR,
                                      0, 0, TAGS_ADDR, PAGE, 0, 0)
     hdr += b"\0" * 16                     # board name
-    hdr += CMDLINE.ljust(512, b"\0")
+    # extra kernel options from the environment (build-boot --own-init adds panic=5)
+    cmd = CMDLINE + ((" " + os.environ["ALM_CMDLINE"]).encode() if os.environ.get("ALM_CMDLINE") else b"")
+    hdr += cmd.ljust(512, b"\0")
     hdr += sha.digest().ljust(32, b"\0")
     img = pad(hdr) + pad(kernel) + pad(ramdisk)
     open(out, "wb").write(img)
