@@ -518,11 +518,30 @@ static void tab_select(int i) {
 }
 
 /* closes a tab: its shell and everything it started get SIGHUP, as when a terminal closes */
+/* Shells that were hung up but may not have exited yet: collected on later frames, killed
+ * if a program in them ignores the hangup for 2 s. Waiting once with WNOHANG right after
+ * the signal left every closed tab's shell a zombie (it had not exited yet). */
+static struct { pid_t who; uint64_t at; } gone[8];
+static void reap_gone(int now) {
+  for (int i = 0; i < 8; i++) {
+    if (gone[i].who <= 0) continue;
+    if (waitpid(gone[i].who, 0, WNOHANG) != 0) { gone[i].who = 0; continue; } /* collected, or not ours */
+    if (now || U.t - gone[i].at > 2000) { kill(-gone[i].who, SIGKILL); kill(gone[i].who, SIGKILL); gone[i].at = U.t; }
+  }
+}
+static void reap_later(pid_t p) {
+  if (p <= 0) return;
+  if (waitpid(p, 0, WNOHANG) != 0) return;
+  for (int i = 0; i < 8; i++) if (gone[i].who <= 0) { gone[i].who = p; gone[i].at = U.t; return; }
+  kill(-p, SIGKILL); kill(p, SIGKILL); /* list full: make sure it ends, then wait for it */
+  waitpid(p, 0, 0);
+}
+
 static void tab_close(int i) {
   if (i < 0 || i >= ntab) return;
   sess_t *s = tabs[i];
   if (s->mfd_ >= 0) { ui_watch_fd(s->mfd_, 0); close(s->mfd_); }
-  if (s->pid_ > 0) { kill(-s->pid_, SIGHUP); kill(s->pid_, SIGHUP); waitpid(s->pid_, 0, WNOHANG); }
+  if (s->pid_ > 0) { kill(-s->pid_, SIGHUP); kill(s->pid_, SIGHUP); reap_later(s->pid_); }
   free(s);
   memmove(&tabs[i], &tabs[i + 1], sizeof tabs[0] * (ntab - i - 1));
   ntab--;
@@ -803,6 +822,7 @@ static void term_draw(void) {
     }
   }
 
+  reap_gone(0);
   /* pump every tab's pty: a scan in a background tab keeps running and its output is kept */
   for (int i = 0; i < ntab; i++) {
     t = tabs[i];
@@ -815,7 +835,7 @@ static void term_draw(void) {
       ui_watch_fd(mfd, 0);
       close(mfd);
       mfd = -1;
-      waitpid(pid, 0, WNOHANG);
+      reap_later(pid);
       pid = -1;
       if (ntab > 1) { tab_close(i); i--; continue; } /* "exit" closes the tab, as in any terminal */
       const char *m = "\r\n\033[38;5;208m[session ended - restarting]\033[0m\r\n";

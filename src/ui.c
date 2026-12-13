@@ -278,7 +278,10 @@ void ui_begin(void) {
     float q = n * 16.667f + acc;
     U.dt = (uint64_t)q;
     acc = q - (float)U.dt;
-  } else U.dt = real > 50 ? 50 : real;
+  } else U.dt = 17; /* the first frame after a pause (the UI sleeps when nothing moves) starts the
+                     * motion: one refresh, not 50 ms, which threw a pill or a page 2/3 of the way
+                     * in one frame; a slow frame mid-motion also steps one refresh (a jump would
+                     * read as a glitch, a slightly longer motion does not) */
   U.t = t;
   if (trace_on < 0) { extern int prof_on; trace_on = getenv("ALM_TRACE") != 0; prof_on = trace_on; }
   if (U.down && U.moved) resample();
@@ -445,7 +448,10 @@ int ui_segmented(unsigned id, rect_t r, const char **labels, int n, int cur) {
   int was = last[li].id == id ? last[li].cur : cur;
   last[li].id = id;
   last[li].cur = cur;
-  float pos = cur < 0 ? 0 : was < 0 ? ui_anim_set(id, (float)cur) : ui_anim(id, (float)cur, 22);
+  /* its own animation slot: a slider or toggle given the same name (Audio had a "pre" preset
+   * row and a "pre" Preamp slider) animated the same value, pulling the pill between options */
+  unsigned aid = id ^ 0x5e6a11edu;
+  float pos = cur < 0 ? 0 : was < 0 ? ui_anim_set(aid, (float)cur) : ui_anim(aid, (float)cur, 22);
   if (cur >= 0) {
     int px = r.x + 4 + (int)(pos * w);
     rrect_vg(&U.fb, px, r.y + 4, w, r.h - 8, 11, rgb(92, 172, 255), rgb(36, 112, 230), 255);

@@ -475,7 +475,7 @@ static void au_draw(void) {
       for (int i = 0; i < NB; i++) same &= c.eq[i] == pre_db[p][i] * 10;
       if (same) idx = p;
     }
-    int ni = ui_segmented(ui_id("pre", 0), (rect_t){MX, y, CW, 48}, pre_names, 6, idx);
+    int ni = ui_segmented(ui_id("eqpre", 0), (rect_t){MX, y, CW, 48}, pre_names, 6, idx);
     if (ni >= 0 && ni != idx)
       for (int i = 0; i < NB; i++) c.eq[i] = pre_db[ni][i] * 10;
     y += 58;
