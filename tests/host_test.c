@@ -8,6 +8,7 @@
 #include <unistd.h>
 
 #include "../src/audio/dsp.h"
+#include "../src/power.h"
 #include "../src/vault.h"
 
 static int fails;
@@ -93,9 +94,26 @@ static void test_dsp(void) {
   CHECK(pk[0] < 1e-4f, "dsp: mute is silent");
 }
 
+static void test_power(void) {
+  int used, slept;
+  uint64_t ms;
+  pw_battery(100, 1);
+  CHECK(!pw_discharge(100, &used, &ms, &slept), "power: no discharge count on a charger");
+  pw_battery(80, 0);
+  usleep(200000);
+  pw_battery(79, 0); /* later readings never move the start */
+  CHECK(pw_discharge(77, &used, &ms, &slept) && used == 3, "power: charge used since unplugging");
+  CHECK(ms >= 190 && ms < 2000 && slept >= 0 && slept <= 100, "power: discharge time and sleep share");
+  pw_battery(77, 1);
+  CHECK(!pw_discharge(77, &used, &ms, &slept), "power: plugging in ends the count");
+  int d = pw_deep_pct();
+  CHECK(d >= 0 && d <= 100, "power: deep sleep share is a percentage");
+}
+
 int main(void) {
   test_vault();
   test_dsp();
+  test_power();
   printf(fails ? "\n%d FAILED\n" : "\nall tests passed\n", fails);
   return fails != 0;
 }

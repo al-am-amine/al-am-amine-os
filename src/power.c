@@ -94,6 +94,35 @@ int pw_asleep(void) { return asleep; }
 
 void pw_hold(const char *name, int on) { wr(on ? "/sys/power/wake_lock" : "/sys/power/wake_unlock", name); }
 
+static uint64_t mono_ms(void) {
+  struct timespec t;
+  clock_gettime(CLOCK_MONOTONIC, &t); /* stops while suspended */
+  return (uint64_t)t.tv_sec * 1000 + t.tv_nsec / 1000000;
+}
+
+int pw_deep_pct(void) {
+  uint64_t b = boot_ms(), m = mono_ms();
+  return b > m && b ? (int)((b - m) * 100 / b) : 0;
+}
+
+/* The discharge count starts at the first reading without a charger (the
+ * shell only reads while the screen is on, so at worst one wake late). */
+static struct { int on, cap0; uint64_t b0, m0; } dis;
+
+void pw_battery(int cap, int charging) {
+  if (charging || cap < 0) { dis.on = 0; return; }
+  if (!dis.on) { dis.on = 1; dis.cap0 = cap; dis.b0 = boot_ms(); dis.m0 = mono_ms(); }
+}
+
+int pw_discharge(int cap, int *used, uint64_t *for_ms, int *asleep_pct) {
+  if (!dis.on || cap < 0) return 0;
+  uint64_t b = boot_ms() - dis.b0, m = mono_ms() - dis.m0;
+  *used = dis.cap0 - cap;
+  *for_ms = b;
+  *asleep_pct = b > m && b ? (int)((b - m) * 100 / b) : 0;
+  return 1;
+}
+
 uint64_t boot_ms(void) {
   struct timespec t;
   if (clock_gettime(CLOCK_BOOTTIME, &t)) clock_gettime(CLOCK_MONOTONIC, &t);

@@ -105,6 +105,7 @@ static void status_bar(const char *title) {
     char st[32];
     read_str("/sys/class/power_supply/battery/status", st, sizeof st);
     sb.chg = !strcmp(st, "Charging") || !strcmp(st, "Full");
+    pw_battery(sb.cap, sb.chg || !strcmp(st, "Not charging")); /* "Not charging": on a charger, held */
     sb.link = net_link();
     sb.bt = bt_running();
   }

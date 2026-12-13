@@ -440,7 +440,7 @@ static void knock_draw(int can, float sx) {
   }
 }
 
-static int batt_cap = -1, batt_chg;
+static int batt_cap = -1, batt_chg, batt_full;
 static uint64_t batt_t;
 
 /* the face: big clock, date, battery and radios; nothing about the owner */
@@ -575,7 +575,8 @@ static void face_draw(float a) {
     char st[24] = "";
     f = fopen("/sys/class/power_supply/battery/status", "r");
     if (f) { fgets(st, sizeof st, f); fclose(f); }
-    batt_chg = !strncmp(st, "Charging", 8) || !strncmp(st, "Full", 4);
+    batt_full = !strncmp(st, "Full", 4);
+    batt_chg = batt_full || !strncmp(st, "Charging", 8);
   }
   /* this week, today lit */
   {
@@ -613,7 +614,7 @@ static void face_draw(float a) {
     char b[16];
     snprintf(b, sizeof b, "%d%%", batt_cap);
     text_center(&U.fb, F_LIGHT, 28, by - 20, b, C_TEXT, al);
-    text_center(&U.fb, F_UI, 14, by + 14, batt_chg ? "charging" : "battery", C_MUTED, al);
+    text_center(&U.fb, F_UI, 14, by + 14, batt_full ? "Full" : batt_chg ? "charging" : "battery", C_MUTED, al);
   }
   /* radios */
   const char *ns = net_state();

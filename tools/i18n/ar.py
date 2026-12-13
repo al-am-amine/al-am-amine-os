@@ -272,4 +272,6 @@ T = {
 "SERVER (OPTIONAL)": "الخادم (اختياري)", "WEBSITE (OPTIONAL)": "الموقع (اختياري)", "Write anything": "اكتب ما تشاء",
 "Optional": "اختياري", "Add to vault": "إضافة إلى الخزنة", "Save changes": "حفظ التغييرات", "Give it a title": "أعطه عنوانًا",
 "Vault is full": "الخزنة ممتلئة", "Save failed": "فشل الحفظ", "Saved": "تم الحفظ", "Vault locked (idle)": "قُفلت الخزنة (خمول)",
+"Since unplugged": "منذ فصل الشاحن", "%d%% in %lluh %02llum  ·  asleep %d%%": "%d%% خلال %llu سا %02llu د  ·  نوم %d%%",
+"Deep sleep": "النوم العميق", "%d%% of uptime": "%d%% من مدة التشغيل",
 }

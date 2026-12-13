@@ -1,6 +1,7 @@
 /* Built-in apps. Each app draws into app_body() below its header. */
 #include "apps.h"
 #include "i18n.h"
+#include "power.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -33,7 +34,11 @@ static float cpu_sample(void) {
 
 static void kv(int *y, const char *k, const char *v) {
   text(&U.fb, F_UI, 19, 20, *y, k, C_MUTED, 255);
-  text(&U.fb, F_MONO, 16, 170, *y, v, C_TEXT, 255);
+  int ascii = 1; /* the mono font has no Arabic: a fallback glyph there sits small and high */
+  for (const char *p = v; *p; p++)
+    if ((unsigned char)*p >= 0x80) { ascii = 0; break; }
+  if (ascii) text(&U.fb, F_MONO, 16, 170, *y, v, C_TEXT, 255);
+  else text(&U.fb, F_UI, 18, 170, *y, v, C_TEXT, 255);
   *y += 30;
 }
 
@@ -156,6 +161,17 @@ static void sys_draw(void) {
     snprintf(s, sizeof s, "%d mV  %.1f C", mv, temp / 10.0);
     kv(&y, "Cell", s);
   }
+  int used, slept;
+  uint64_t dms;
+  if (pw_discharge(cap, &used, &dms, &slept)) {
+    /* how long the charge lasts: what was used since the cable came out, and how much of
+       that time the phone spent fully asleep */
+    snprintf(s, sizeof s, tr("%d%% in %lluh %02llum  ·  asleep %d%%"), used, (unsigned long long)(dms / 3600000),
+             (unsigned long long)(dms / 60000 % 60), slept);
+    kv(&y, "Since unplugged", s);
+  }
+  snprintf(s, sizeof s, tr("%d%% of uptime"), pw_deep_pct());
+  kv(&y, "Deep sleep", s);
   snprintf(s, sizeof s, tr("%ldh %02ldm"), si.uptime / 3600, si.uptime / 60 % 60);
   kv(&y, "Uptime", s);
   snprintf(s, sizeof s, "%d", si.procs);

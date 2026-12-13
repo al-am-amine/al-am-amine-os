@@ -31,6 +31,14 @@ output is open. Input devices use `EVIOCSSUSPENDBLOCK`, so a waking key is never
 ~0.5 s while the panel re-initialises. The re-lock delay is measured on `CLOCK_BOOTTIME`, which counts suspended time.
 Background polling slows down with the screen off, and no poll starts a process.
 
+Nothing wakes the radios on a timer. The keyboard daemon used to rewrite the Bluetooth class and scan mode every 20 s
+(bluetoothd resets them); each write kept the UART, and with it the `bluesleep` wakelock, busy for ~6 s. It now
+watches the controller's Command Complete events on a raw HCI socket and answers only a change another program made.
+What still wakes a sleeping phone is traffic from outside: a router that pings its clients costs one ~1 s
+`wlan_rx_wake` per ping. The CPU clock is fixed at 1 GHz by this kernel's DVFS (it accepts no lower step), so idle
+power comes from suspend, not from the governor. System shows the share of time spent fully suspended and the charge
+used since the cable came out.
+
 ## The interface (`alm-shell`)
 
 - **Rendering:** software rasteriser into a 480×800 back buffer (`gfx.c`). It does anti-aliased rounded rects with
