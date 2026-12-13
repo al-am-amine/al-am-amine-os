@@ -4,6 +4,7 @@
 #   kali CMD ...      run one command in Kali   (e.g. kali nmap -sn 192.168.1.0/24)
 #   kali setup [PACK] install tools (packs: core net bt web pass vpn re sniff mitm dev wifi full)
 #   kali remove PKG   uninstall tools and free the space
+#   kali upgrade [all] bring Kali up to date (keeps the glibc this kernel runs unless "all")
 #   kali tools        installed tools by category
 #   kali hw           the phone's hardware as Kali sees it
 #   kali status       where Kali lives, size, mode
@@ -158,7 +159,7 @@ if [ -n "$first_boot" ]; then
 fi
 
 case "$1" in
-  setup|remove)
+  setup|remove|upgrade)
     [ "$1" = setup ] && shift
     run /usr/local/bin/alm-setup "$@"
     ;;

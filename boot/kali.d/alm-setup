@@ -1,6 +1,7 @@
 #!/bin/sh
 # alm-setup [PACK|PACKAGE ...]   install Kali tools; never lets the phone's storage fill up
 # alm-setup remove PACKAGE ...   uninstall and give the space back
+# alm-setup upgrade [all]        bring Kali up to date (glibc stays unless "all")
 # alm-setup packs                list the packs
 RESERVE=200   # MB always left free for the system
 export DEBIAN_FRONTEND=noninteractive LANG=C
@@ -42,6 +43,58 @@ P
 
 free_mb() { df -Pm / | awk 'NR==2{print $4}'; }
 
+# refresh the package lists when they are older than a day
+refresh() {
+  if [ -n "$1" ] || [ -z "$(find /var/lib/apt/lists -maxdepth 1 -name '*Packages*' -mtime -1 2>/dev/null | head -1)" ]; then
+    echo "updating package lists..."
+    apt-get update -q || { echo "alm-setup: no connection to the Kali mirror (is Wi-Fi on?)"; exit 1; }
+  fi
+}
+
+# "N newly installed / upgraded" and "After this operation, X MB" from apt's dry answer
+plan_count() { echo "$1" | sed -n 's/^\([0-9]*\) upgraded, \([0-9]*\) newly installed.*/\1 \2/p' | awk '{print $1 + $2}'; }
+plan_mb() {
+  echo "$1" | sed -n 's/^After this operation, \([0-9.,]*\) \([kMG]B\) \(.*\)/\1 \2 \3/p' |
+    awk '/freed/ {print 0; next} {v=$1; gsub(",","",v); if($2=="GB")v*=1024; if($2=="kB")v/=1024; print int(v)+1}'
+}
+room_for() { # MB needed
+  free=$(free_mb)
+  if [ "${1:-0}" -gt $(( free - RESERVE )) ]; then
+    echo "alm-setup: not enough room (keeps $RESERVE MB free for the system; $free MB free)."
+    echo "Remove something (alm-setup remove PKG), or put Kali on an ext4 SD card."
+    exit 1
+  fi
+}
+
+# The C library is what this 3.0 kernel has proven to run (the system call came in 3.17
+# for getrandom, and newer ones keep coming). A glibc that needed one with no fallback
+# would stop every program here, apt included, with no way back: so an upgrade keeps
+# libc6 unless asked for "all". Everything that works with it is brought up to date.
+upgrade() {
+  refresh now
+  held=""
+  if [ "$1" != all ]; then
+    for p in libc6 libc-bin; do dpkg -s $p >/dev/null 2>&1 && apt-mark hold $p >/dev/null && held="$held $p"; done
+  else
+    apt-mark unhold libc6 libc-bin >/dev/null 2>&1
+    echo "note: glibc is included; if this kernel cannot run the new one, Kali stops working and must be unpacked again."
+  fi
+  out=$(apt-get full-upgrade --assume-no 2>&1)
+  if echo "$out" | grep -q "^E: "; then echo "$out" | grep "^E: "; exit 1; fi
+  n=$(plan_count "$out"); mb=$(plan_mb "$out")
+  kept=$(echo "$out" | sed -n '/kept back:/,/^[0-9]/p' | grep '^ ' | wc -w)
+  if [ "${n:-0}" = 0 ]; then
+    echo "Kali is up to date${held:+ (kept:$held)}"
+    [ "${kept:-0}" -gt 0 ] && echo "$kept packages kept back (those that need the newer glibc come with: alm-setup upgrade all)"
+    exit 0
+  fi
+  echo "$n packages to upgrade or add, about ${mb:-1} MB more${held:+; kept:$held}"
+  room_for "${mb:-0}"
+  apt-get full-upgrade -y -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold &&
+    apt-get autoremove -y --purge && apt-get clean && echo "done: $(free_mb) MB free"
+  [ "${kept:-0}" -gt 0 ] && echo "$kept packages kept back (those that need the newer glibc come with: alm-setup upgrade all)"
+}
+
 case "$1" in
   ""|packs|help|-h) echo "alm-setup PACK|PACKAGE ...   (free: $(free_mb) MB)"; packs; [ -n "$1" ] && exit 0; set -- core ;;
   remove)
@@ -51,6 +104,7 @@ case "$1" in
     apt-get purge -y "$@" && apt-get autoremove -y --purge && apt-get clean
     echo "freed $(( $(free_mb) - before )) MB; $(free_mb) MB free"
     exit 0 ;;
+  upgrade) upgrade "$2"; exit ;;
 esac
 
 PKGS=""
@@ -60,22 +114,13 @@ for a in "$@"; do
   PKGS="$PKGS $p"
 done
 
-# refresh the package lists when they are older than a day
-if [ -z "$(find /var/lib/apt/lists -maxdepth 1 -name '*Packages*' -mtime -1 2>/dev/null | head -1)" ]; then
-  echo "updating package lists..."
-  apt-get update -q || { echo "alm-setup: no connection to the Kali mirror (is Wi-Fi on?)"; exit 1; }
-fi
+refresh
 
 out=$(apt-get install --assume-no --no-install-recommends $PKGS 2>&1)
 if echo "$out" | grep -q "^E: "; then echo "$out" | grep "^E: "; exit 1; fi
 n=$(echo "$out" | sed -n 's/^\([0-9]*\) upgraded, \([0-9]*\) newly installed.*/\2/p')
-mb=$(echo "$out" | sed -n 's/^After this operation, \([0-9.,]*\) \([kMG]B\).*/\1 \2/p' | awk '{v=$1; gsub(",","",v); if($2=="GB")v*=1024; if($2=="kB")v/=1024; print int(v)+1}')
-free=$(free_mb)
+mb=$(plan_mb "$out")
 if [ "${n:-0}" = 0 ]; then echo "already installed:$PKGS"; exit 0; fi
-echo "$n new packages, about ${mb:-1} MB; $free MB free"
-if [ "${mb:-0}" -gt $(( free - RESERVE )) ]; then
-  echo "alm-setup: not enough room (keeps $RESERVE MB free for the system)."
-  echo "Remove something (alm-setup remove PKG), choose fewer packages, or put Kali on an ext4 SD card."
-  exit 1
-fi
+echo "$n new packages, about ${mb:-1} MB; $(free_mb) MB free"
+room_for "${mb:-0}"
 apt-get install -y --no-install-recommends $PKGS && apt-get clean && echo "done: $(free_mb) MB free"

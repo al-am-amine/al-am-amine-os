@@ -28,6 +28,14 @@ Inside Kali, the same helpers are `alm-setup`, `alm-tools` and `alm-hw`.
 | Go tools | gobuster, ffuf, bettercap run although Go asks for kernel 3.2+ |
 | `getrandom()` | not in kernel 3.0 (it came in 3.17). `libgetrandom.so`, preloaded in Kali, answers it from `/dev/urandom`, so git and other programs that call it with no fallback work |
 
+## Keeping Kali current
+
+`kali upgrade` updates the package lists and brings every installed package to its newest version, after checking
+that the result fits (it keeps 200 MB free for the system, like `kali setup`). It keeps the C library (`libc6`) that
+this 3.0 kernel is known to run: a glibc that needed a newer system call with no fallback would stop every program in
+Kali, apt included, with no way back. Packages that need the newer glibc are kept back and listed; `kali upgrade all`
+takes them too, at that risk.
+
 ## How it is kept small and safe
 
 - apt stores package lists compressed, keeps no source cache, translations or downloaded `.deb`s (saves ~110 MB).
