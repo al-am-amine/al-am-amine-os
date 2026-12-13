@@ -298,6 +298,7 @@ static void stop_splash(void) {
     if (!strcmp(c, "/sbin/alm-splash")) kill(atoi(e->d_name), SIGTERM);
   }
   if (d) closedir(d);
+  unlink("/data/alm/init.tries"); /* the UI is up: alm-init counts this boot as good */
 }
 
 /* ------------------------------------------------------------------ main */

@@ -13,6 +13,31 @@ boot.sh ─▶ alm-shell (UI)          storage, ownership and modes on /data/alm
 alm-shell ─▶ alm-audio (on demand, restarted if it dies), SD card watcher, Wi-Fi
 ```
 
+### Our own init (alm-init), replacing Android's
+
+`tools/build-boot.sh --own-init` makes `/init` our program (`src/init/alm-init.c`, static, ~280 KB) instead of
+Android's. It does only what this system uses from Android's init and ueventd:
+
+- `/proc`, `/sys`, `/dev` (tmpfs) and `/dev/pts`. Device nodes come from `/sys/devices/*/uevent` at boot and from
+  kernel uevents after that, with the owners and modes of the `ueventd*.rc` rules in the ramdisk, the
+  `/dev/block/platform/<host>/by-name` links and firmware requests answered.
+- The mounts, environment, loopback and USB gadget that `init.rc` held.
+- A property area in the exact format Android 4.1's bionic reads (`ANDROID_PROPERTY_WORKSPACE`), loaded from
+  `/default.prop`, `build.prop`, `/data/property/persist.*` and `androidboot.*` on the kernel command line, plus a
+  `property_service` socket. The binaries still taken from `/system` (adbd, bluetoothd, dhcpcd, wpa_supplicant)
+  therefore run unchanged, `setprop ctl.start/ctl.stop adbd` still switches adbd, and dhcpcd still publishes DNS.
+  Only root may start or stop services.
+- adbd (restarted if it dies, every 5 s once it keeps dying), the splash and `boot.sh`; orphans are reaped.
+
+Ways back, with no PC needed: hold **Volume Down** while the phone starts and Android's init (kept as
+`/init.android`, reading the same `init.rc`) runs instead. After three boots in a row that never reach the shell's
+first frame, alm-init stands aside by itself (`/data/alm/init.disabled`; delete it to try again). On a running
+phone, `alm-init coldboot` lists device nodes that would differ from the current `/dev`, and
+`alm-init props-test /system/bin/getprop` checks the property area with Android's own reader.
+
+What still comes from Android after this: the 3.0 kernel (it is the hardware driver layer; Samsung's source would
+be needed to rebuild it), adbd, and the daemons kept in `tools/system-keep.txt`. Each is replaced on its own.
+
 The ramdisk is tiny and changes rarely. Everything else is on `/data/alm`, so `tools/install.sh` updates the
 system without flashing.
 

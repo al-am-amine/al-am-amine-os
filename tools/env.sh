@@ -38,7 +38,8 @@ A="${ADB:-}"
 if [ -n "${ADB:-}" ] && [ -z "${ANDROID_SERIAL:-}" ]; then
   ANDROID_SERIAL=$("$ADB" devices 2>/dev/null | awk 'NR>1 && $2=="device" && $1 !~ /emulator|localhost|:/ {print $1; exit}' || true)
 fi
-[ -n "${ANDROID_SERIAL:-}" ] && export ANDROID_SERIAL || unset ANDROID_SERIAL
+# no phone: a serial that matches nothing, so every adb call fails instead of reaching an emulator
+export ANDROID_SERIAL=${ANDROID_SERIAL:-no-phone-attached}
 
 # armv7 + NEON, static bionic: runs on the stock 3.0 kernel without /system/lib
 CFLAGS="--target=armv7a-linux-androideabi21 -O2 -mfpu=neon -mfloat-abi=softfp -static -Wall -Wno-unused-function"
@@ -54,4 +55,8 @@ ndk_major() { echo "${NDK_BIN:-}" | tr '\\' / | sed -n -e 's|.*/ndk/\([0-9][0-9]
 need_ndk() {
   case "$(ndk_major)" in 29|3[0-9]) echo "warning: NDK $(ndk_major) builds binaries that abort on the phone's 3.0 kernel; use NDK r28 or older" >&2 ;; esac
   [ -x "$CC" ] || { echo "Android NDK not found: set NDK_BIN or ANDROID_NDK_HOME (see docs/BUILD.md)" >&2; exit 1; }; }
-need_adb() { [ -n "${ADB:-}" ] || { echo "adb not found: set ADB or install platform-tools" >&2; exit 1; }; }
+need_adb() {
+  [ -n "${ADB:-}" ] || { echo "adb not found: set ADB or install platform-tools" >&2; exit 1; }
+  # with no phone attached adb would pick an emulator: refuse instead
+  [ "$ANDROID_SERIAL" != no-phone-attached ] || { echo "no phone on USB (emulators are never used): connect it, or set ANDROID_SERIAL" >&2; exit 1; }
+}

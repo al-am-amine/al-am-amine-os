@@ -17,7 +17,7 @@ CMDLINE = b"console=ttyS1,115200n8"
 
 # explicit modes for files that must be executable / private
 MODES = {
-    "init": 0o750, "init.rc": 0o750, "sbin": 0o750, "default.prop": 0o644,
+    "init": 0o750, "init.android": 0o750, "init.rc": 0o750, "sbin": 0o750, "default.prop": 0o644,
 }
 
 
