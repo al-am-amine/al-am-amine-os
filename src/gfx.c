@@ -74,7 +74,7 @@ int fb_open(fb_t *fb) {
  * transfer has finished (the thread takes one request at a time). */
 static pthread_mutex_t pm = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t pc = PTHREAD_COND_INITIALIZER;
-static int pending = -1, last_page = 0, flip_started;
+static int pending = -1, panning, last_page = 0, flip_started;
 static fb_t *flip_fb;
 
 static void *flip_thread(void *arg) {
@@ -92,7 +92,7 @@ static void *flip_thread(void *arg) {
     while (pending < 0) pthread_cond_wait(&pc, &pm);
     int page = pending;
     pending = -1;
-    pthread_cond_broadcast(&pc);
+    panning = 1;
     pthread_mutex_unlock(&pm);
     v.yoffset = page * flip_fb->h;
     v.activate = FB_ACTIVATE_VBL;
@@ -103,6 +103,10 @@ static void *flip_thread(void *arg) {
       ioctl(flip_fb->fd, FBIOPUT_VSCREENINFO, &v);
     }
     clock_gettime(CLOCK_MONOTONIC, &b);
+    pthread_mutex_lock(&pm);
+    panning = 0;
+    pthread_cond_broadcast(&pc);
+    pthread_mutex_unlock(&pm);
     if (prof_on) {
       static long long lastb;
       long long us0 = a.tv_sec * 1000000LL + a.tv_nsec / 1000, us1 = b.tv_sec * 1000000LL + b.tv_nsec / 1000;
@@ -121,7 +125,13 @@ void fb_present(fb_t *fb) {
     flip_started = 1;
   }
   pthread_mutex_lock(&pm);
-  while (pending >= 0) pthread_cond_wait(&pc, &pm); /* previous frame taken => other page is free */
+  /* The other page is free only once the pan to this one has RETURNED: the driver
+   * waits there for the previous transfer (the other page) to finish. Copying as
+   * soon as the request was taken wrote the next frame into the page still being
+   * sent, so the panel showed new, then the frame before, then new again: the
+   * flicker on every switch (keyboard layers, segmented controls, toggles). The
+   * drawing itself still overlaps the transfer; only the copy waits. */
+  while (pending >= 0 || panning) pthread_cond_wait(&pc, &pm);
   int next = last_page ^ 1;
   pthread_mutex_unlock(&pm);
   uint32_t *dst = fb->mem + (size_t)next * fb->h * fb->stride_px;

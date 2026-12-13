@@ -75,6 +75,7 @@ void ui_end(void);                  /* draws keyboard overlay, presents */
 unsigned ui_id(const char *s, int n);
 int  ui_hit(rect_t r);
 float ui_anim(unsigned id, float target, float speed); /* smooth approach, keeps animating */
+float ui_anim_set(unsigned id, float v);                 /* jump to v, no motion */
 float ease_out(float t);
 
 int  ui_button(unsigned id, rect_t r, const char *label, int style);

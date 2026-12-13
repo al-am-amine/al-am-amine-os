@@ -349,6 +349,13 @@ float ui_anim(unsigned id, float target, float speed) {
   return anims[slot].v;
 }
 
+/* jump an animated value to v (no motion) */
+float ui_anim_set(unsigned id, float v) {
+  ui_anim(id, v, 0);
+  for (int i = 0; i < NANIM; i++) if (anims[i].id == id) { anims[i].v = v; break; }
+  return v;
+}
+
 /* button: press feedback is an animated highlight; click fires on release inside */
 int ui_button(unsigned id, rect_t r, const char *label, int style) {
   int clicked = 0;
@@ -428,7 +435,17 @@ int ui_segmented(unsigned id, rect_t r, const char **labels, int n, int cur) {
       U.active = 0;
     }
   }
-  float pos = ui_anim(id, (float)(cur < 0 ? 0 : cur), 18);
+  /* No option selected (an EQ moved by hand): the pill is hidden and stays where it
+   * was. It used to keep sliding towards the first option unseen, then reappear
+   * there and sweep across every option to the one picked. Coming back from no
+   * selection it appears in place; between two options it slides, at most ~200 ms. */
+  static struct { unsigned id; int cur; } last[16];
+  int li = 0;
+  while (li < 15 && last[li].id && last[li].id != id) li++;
+  int was = last[li].id == id ? last[li].cur : cur;
+  last[li].id = id;
+  last[li].cur = cur;
+  float pos = cur < 0 ? 0 : was < 0 ? ui_anim_set(id, (float)cur) : ui_anim(id, (float)cur, 22);
   if (cur >= 0) {
     int px = r.x + 4 + (int)(pos * w);
     rrect_vg(&U.fb, px, r.y + 4, w, r.h - 8, 11, rgb(92, 172, 255), rgb(36, 112, 230), 255);
@@ -1046,6 +1063,18 @@ static void keyboard(void) {
   int live = U.kb_anim > 0.85f;
   if (!live) live_since = 0;
   else if (!live_since) live_since = now_ms();
+  /* fingers that lifted this frame type the key where they lifted; a key that
+   * changes the layer (shift, 123, language) is drawn changed in this same frame:
+   * painting first showed the old layer one more frame, a visible flick */
+  int page0 = U.kb_page, shift0 = U.kb_shift, sym0 = sym_pg, cat0 = sym_cat;
+  for (int t = 0; t < U.ntap; t++) {
+    if (!live || U.tap[t].sy < y0 || U.tap[t].t0 < live_since) continue;
+    int i = kb_find(U.tap[t].x, U.tap[t].y);
+    if (i < 0) continue;
+    if (kk[i].t == KT_DEL && del_repeated) { del_repeated = 0; continue; }
+    kb_fire(i);
+  }
+  if (U.kb_page != page0 || U.kb_shift != shift0 || sym_pg != sym0 || sym_cat != cat0) kb_layout(y0);
   /* which keys are under a finger right now */
   int held[48] = {0};
   int bubble = -1;
@@ -1065,14 +1094,6 @@ static void keyboard(void) {
   }
   for (int i = 0; i < nk; i++) kb_paint(i, held[i]);
   if (bubble >= 0) kb_bubble(bubble);
-  /* fingers that lifted this frame type the key where they lifted */
-  for (int t = 0; t < U.ntap; t++) {
-    if (!live || U.tap[t].sy < y0 || U.tap[t].t0 < live_since) continue;
-    int i = kb_find(U.tap[t].x, U.tap[t].y);
-    if (i < 0) continue;
-    if (kk[i].t == KT_DEL && del_repeated) { del_repeated = 0; continue; }
-    kb_fire(i);
-  }
   int any_del = 0;
   for (int f = 0; f < 5; f++) if (U.fdown[f] && f == del_finger) any_del = 1;
   if (!any_del) del_finger = -1;
