@@ -115,6 +115,8 @@ void ui_screen(int on) {
   } else {
     fb_backlight(0);
     fb_blank(&U.fb, 1);
+    U.off_wait_ms = 0; /* the next wait returns at once so the owner picks the dark wait
+                          (an idle time-out used to wait forever here and never suspend) */
   }
 }
 
