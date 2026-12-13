@@ -293,8 +293,8 @@ static int hslider(unsigned id, rect_t r, int *v, int lo, int hi, int step, int 
     int cx = r.x + (int)((long long)(0 - lo) * r.w / (hi - lo));
     int a = px < cx ? px : cx, b = px < cx ? cx : px;
     rect(&U.fb, cx - 1, ty - 5, 2, 16, C_LINE);
-    if (b - a > 0) hgrad3(&U.fb, a, ty, b - a, 6, C_ACC, C_PURP, C_BLUE, 255);
-  } else if (px - r.x > 1) hgrad3(&U.fb, r.x, ty, px - r.x, 6, C_ACC, C_PURP, C_BLUE, 255);
+    if (b - a > 0) rect(&U.fb, a, ty, b - a, 6, C_ACC);
+  } else if (px - r.x > 1) rrect(&U.fb, r.x, ty, px - r.x > 6 ? px - r.x : 6, 6, 3, C_ACC, 255);
   float hv = ui_anim(id, U.active == id ? 1 : 0, 20);
   circle(&U.fb, px, ty + 4, 14 + (int)(hv * 3), rgb(0, 0, 0), 70);
   circle(&U.fb, px, ty + 3, 13 + (int)(hv * 3), C_TEXT, 255);
@@ -334,7 +334,7 @@ static void meter(int x, int y, int w, int h, float lin, float *hold, const char
   w -= 22;
   rrect(&U.fb, x, y, w, h, h / 2, C_CARD2, 255);
   int fw = (int)(t * w);
-  if (fw > 2) hgrad3(&U.fb, x, y, fw, h, C_GOOD, C_BLUE, t > 0.9f ? C_BAD : C_ACC, 255);
+  if (fw > 2) rrect(&U.fb, x, y, fw, h, h / 2, t > 0.9f ? C_BAD : C_ACC, 255); /* red only near clipping */
   int hx = x + (int)(*hold * w);
   if (*hold > 0.01f) rect(&U.fb, hx - 2, y - 2, 3, h + 4, *hold > 0.97f ? C_BAD : C_TEXT);
 }
@@ -369,7 +369,7 @@ static int eq_faders(int y, int h, int *eq) {
     int ky = zero - eq[i] * (span / 2) / 120;
     rrect(&U.fb, cx - 3, top, 6, span, 3, C_CARD2, 255);
     int a = ky < zero ? ky : zero, b = ky < zero ? zero : ky;
-    if (b - a > 0) rrect_vg(&U.fb, cx - 3, a, 6, b - a, 3, C_BLUE, C_ACC, 255);
+    if (b - a > 0) rrect(&U.fb, cx - 3, a, 6, b - a, 3, C_ACC, 255);
     float hv = ui_anim(id, U.active == id ? 1 : 0, 20);
     circle(&U.fb, cx, ky + 1, 12 + (int)(hv * 3), rgb(0, 0, 0), 70);
     circle(&U.fb, cx, ky, 11 + (int)(hv * 3), C_TEXT, 255);

@@ -10,7 +10,7 @@ const char *const AR_CAT[][2] = {
   {"%d passed  ·  %d warnings  ·  %d failed", "%d ناجح  ·  %d تحذير  ·  %d فاشل"},
   {"%d%% in %lluh %02llum  ·  asleep %d%%", "%d%% خلال %llu سا %02llu د  ·  نوم %d%%"},
   {"%d%% of uptime", "%d%% من مدة التشغيل"},
-  {"%ld / %ld MB free", "%ld / %ld ميغابايت متاحة"},
+  {"%ld / %ld MB free", "%ld من %ld ميغابايت متاحة"},
   {"%ldh %02ldm", "%ld سا %02ld د"},
   {"%lld.%lld GB free", "%lld.%lld GB متاحة"},
   {"%llu MB free", "%llu ميغابايت متاحة"},

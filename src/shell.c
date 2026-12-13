@@ -146,8 +146,7 @@ void app_header(const char *title) {
   /* back points toward the reading start: left in English, right in Arabic */
   if (ui_button(ui_id("hdr-back", 0), (rect_t){4, BAR + 4, 56, 48}, "‹", B_GHOST)) app_pop(); /* the chevron icon turns round by itself in Arabic */
   text(&U.fb, F_UI, 26, 62, BAR + 14, title, C_TEXT, 255);
-  /* gradient hairline: the brand colours under every title */
-  hgrad3(&U.fb, 0, BAR + 55, U.fb.w, 1, mix(C_BG, C_ACC, 120), mix(C_BG, C_PURP, 110), mix(C_BG, C_BLUE, 100), 255);
+  rect(&U.fb, 0, BAR + 55, U.fb.w, 1, C_LINE);
 }
 
 rect_t app_body(void) {
@@ -184,9 +183,9 @@ static void paint_backdrop(void) {
         float dx = x - g[k].x, dy = y - g[k].y, d2 = (dx * dx + dy * dy) / (g[k].r * g[k].r);
         if (d2 >= 1) continue;
         float w = (1 - d2) * (1 - d2) * g[k].k * fade;
-        r += cr[g[k].c][0] * w * 0.35f;
-        gg += cr[g[k].c][1] * w * 0.35f;
-        b += cr[g[k].c][2] * w * 0.35f;
+        r += cr[g[k].c][0] * w * 0.2f;
+        gg += cr[g[k].c][1] * w * 0.2f;
+        b += cr[g[k].c][2] * w * 0.2f;
       }
       /* ordered dither hides 8-bit banding in the dark gradient */
       float dth = (((x ^ y) & 3) - 1.5f) * 0.5f;
@@ -194,8 +193,8 @@ static void paint_backdrop(void) {
       bgs.back[(size_t)y * bgs.w + x] = rgb(R > 255 ? 255 : R < 0 ? 0 : R, G > 255 ? 255 : G < 0 ? 0 : G, B > 255 ? 255 : B < 0 ? 0 : B);
     }
   }
-  hgrad3(&bgs, 24, BAR + 156, bgs.w - 48, 1, C_ACC, C_PURP, C_BLUE, 120);
-  logo_draw(&bgs, bgs.w - 70, BAR + 70, 38, 1, 0.8f); /* the mark, painted once into the cached backdrop */
+  rect(&bgs, 24, BAR + 156, bgs.w - 48, 1, C_LINE);
+  logo_draw(&bgs, bgs.w - 70, BAR + 70, 38, 1, 0.25f); /* the mark, painted once into the cached backdrop */
 }
 
 static rect_t tile_rect(int i, int w) {

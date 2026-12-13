@@ -144,7 +144,7 @@ static uint32_t kind_tint(int k) {
 /* rounded gradient badge with the first letter (or the kind icon) */
 static void avatar(int x, int y, int sz, const ventry_t *e) {
   uint32_t t = kind_tint(e->kind);
-  rrect_vg(&U.fb, x, y, sz, sz, sz * 3 / 10, mix(t, rgb(255, 255, 255), 40), mix(t, rgb(0, 0, 0), 110), 255);
+  rrect(&U.fb, x, y, sz, sz, sz * 3 / 10, mix(t, rgb(0, 0, 0), 50), 255);
   unsigned char c = (unsigned char)e->title[0];
   if (c && c < 128) {
     char ini[2] = {(char)(c >= 'a' && c <= 'z' ? c - 32 : c), 0};

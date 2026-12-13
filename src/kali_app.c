@@ -213,9 +213,8 @@ static void kali_draw(void) {
   char b[96];
 
   /* status card */
-  rrect_vg(&U.fb, 14, y, W - 28, 112, 16, C_CARD2, C_CARD, 255);
-  hgrad3(&U.fb, 30, y, W - 60, 1, C_ACC, C_PURP, C_CARD, 255);
-  text(&U.fb, F_UI, 16, 30, y + 14, "KALI LINUX", C_ACC, 255);
+  rrect(&U.fb, 14, y, W - 28, 112, 16, C_CARD, 255);
+  text(&U.fb, F_UI, 16, 30, y + 14, "KALI LINUX", C_MUTED, 255);
   text(&U.fb, F_UI, 22, 30, y + 36, installed ? "kali-rolling · native root" : "Not installed", C_TEXT, 255);
   if (installed) snprintf(b, sizeof b, tr("%d of %d tools  ·  %d MB free"), nhave, ntools, free_mb);
   else snprintf(b, sizeof b, "Open the shell once to unpack it");
@@ -230,7 +229,7 @@ static void kali_draw(void) {
   y += 128;
 
   /* hardware */
-  text(&U.fb, F_UI, 15, 22, y, "HARDWARE FOR THE TOOLS", C_ACC, 255);
+  text(&U.fb, F_UI, 15, 22, y, "HARDWARE FOR THE TOOLS", C_MUTED, 255);
   if (ui_button(ui_id("k-hw", 0), (rect_t){W - 132, y - 10, 116, 34}, "Full report", B_GHOST)) term_run("alm-hw", 1);
   y += 30;
   int hy = y;
@@ -246,7 +245,7 @@ static void kali_draw(void) {
   y = hy + 6 * 32 + 16 + 18;
 
   /* tool catalogue */
-  text(&U.fb, F_UI, 15, 22, y, "TOOLS", C_ACC, 255);
+  text(&U.fb, F_UI, 15, 22, y, "TOOLS", C_MUTED, 255);
   if (ui_button(ui_id("k-ls", 0), (rect_t){W - 132, y - 10, 116, 34}, "All tools", B_GHOST)) term_run("alm-tools", 1);
   y += 30;
   for (int c = 0; c < NCAT; c++) {
@@ -305,7 +304,7 @@ static void kali_draw(void) {
 
   /* maintenance */
   y += 10;
-  text(&U.fb, F_UI, 15, 22, y, "MAINTENANCE", C_ACC, 255);
+  text(&U.fb, F_UI, 15, 22, y, "MAINTENANCE", C_MUTED, 255);
   y += 30;
   static const struct { const char *t, *cmd; int run; } M[] = {
       {"Update Kali", "apt-get update && apt-get -y upgrade && apt-get clean", 1},

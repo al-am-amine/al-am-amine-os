@@ -83,7 +83,7 @@ static void title(int *y, const char *t) {
   *y += 26;
 }
 
-/* slider with a gradient track; returns 1 while the value changes */
+/* slider with an accent fill; returns 1 while the value changes */
 static int slider(unsigned id, rect_t r, int *v, int lo, int hi) {
   int changed = 0;
   rect_t hit = {r.x - 12, r.y - 10, r.w + 24, r.h + 20};
@@ -94,7 +94,7 @@ static int slider(unsigned id, rect_t r, int *v, int lo, int hi) {
   }
   int ty = r.y + r.h / 2 - 3, fillw = (int)((float)(*v - lo) / (hi - lo) * r.w);
   rrect(&U.fb, r.x, ty, r.w, 6, 3, C_CARD2, 255);
-  hgrad3(&U.fb, r.x, ty, fillw > 1 ? fillw : 1, 6, C_ACC, C_PURP, C_BLUE, 255);
+  rrect(&U.fb, r.x, ty, fillw > 6 ? fillw : 6, 6, 3, C_ACC, 255);
   float hv = ui_anim(id, U.active == id ? 1 : 0, 20);
   circle(&U.fb, r.x + fillw, ty + 4, 14 + (int)(hv * 3), rgb(0, 0, 0), 70);
   circle(&U.fb, r.x + fillw, ty + 3, 13 + (int)(hv * 3), C_TEXT, 255);

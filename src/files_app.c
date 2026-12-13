@@ -139,14 +139,13 @@ static void f_draw(void) {
   int cw3 = (W - 28 - 16) / 3;
   if (ui_button(ui_id("f-sd", 0), (rect_t){14, body.y + 6, cw3, 38}, "SD card", !strncmp(cwd, "/sdcard", 7) ? B_ACCENT : B_NORMAL)) { strcpy(cwd, "/sdcard"); loaded = 0; }
   if (ui_button(ui_id("f-home", 0), (rect_t){14 + cw3 + 8, body.y + 6, cw3, 38}, "Home", !strncmp(cwd, "/data/alm/home", 14) ? B_ACCENT : B_NORMAL)) { strcpy(cwd, "/data/alm/home"); loaded = 0; }
-  if (ui_button(ui_id("f-root", 0), (rect_t){14 + 2 * (cw3 + 8), body.y + 6, cw3, 38}, "System /", B_NORMAL)) { strcpy(cwd, "/"); loaded = 0; }
+  if (ui_button(ui_id("f-root", 0), (rect_t){14 + 2 * (cw3 + 8), body.y + 6, cw3, 38}, "System", !strncmp(cwd, "/sdcard", 7) || !strncmp(cwd, "/data/alm/home", 14) ? B_NORMAL : B_ACCENT)) { strcpy(cwd, "/"); loaded = 0; }
   int y = body.y + 54;
   struct statfs sf;
   char info[96] = "";
   int nomedia = 0;
   if (!statfs(cwd, &sf) && sf.f_blocks == 0) {
-    nomedia = 1; /* the bare /sdcard mount point: nothing is mounted there */
-    snprintf(info, sizeof info, "no card");
+    nomedia = 1; /* the bare /sdcard mount point: nothing is mounted there (said once, below) */
   } else if (!statfs(cwd, &sf)) {
     char fr[16], tot[16];
     human((long long)sf.f_bavail * sf.f_bsize, fr, sizeof fr);
@@ -156,9 +155,11 @@ static void f_draw(void) {
   text(&U.fb, F_MONO, 15, 16, y, cwd, C_BLUE, 255);
   text(&U.fb, F_UI, 15, W - 16 - text_width(F_UI, 15, info), y, info, C_MUTED, 255);
   y += 22;
-  if (ui_button(ui_id("f-up", 0), (rect_t){14, y, 80, 36}, "Up", B_GHOST)) up();
-  if (ui_button(ui_id("f-mk", 0), (rect_t){100, y, 120, 36}, "New folder", B_GHOST)) { naming = 1; newname[0] = 0; U.focus = ui_id("f-name", 0); }
-  y += 42;
+  if (!nomedia) { /* nothing to go up from or make a folder in without a card */
+    if (strcmp(cwd, "/") && ui_button(ui_id("f-up", 0), (rect_t){14, y, 96, 36}, "Up", B_NORMAL)) up();
+    if (ui_button(ui_id("f-mk", 0), (rect_t){118, y, 136, 36}, "New folder", B_NORMAL)) { naming = 1; newname[0] = 0; U.focus = ui_id("f-name", 0); }
+    y += 46;
+  }
   if (naming) {
     ui_field(ui_id("f-name", 0), (rect_t){14, y, W - 28 - 86, 44}, newname, sizeof newname, "Folder name", 0);
     if ((ui_button(ui_id("f-ok", 0), (rect_t){W - 14 - 78, y, 78, 44}, "Make", B_ACCENT) || U.kb_enter) && newname[0] && !strchr(newname, '/')) {
@@ -196,7 +197,7 @@ static void f_draw(void) {
       return;
     }
     uint32_t ic = E[i].dir ? C_ACC : C_PURP;
-    rrect_vg(&U.fb, 22, ry + 11, 32, 32, 8, mix(ic, C_BG, 40), mix(ic, C_BG, 150), 255);
+    rrect(&U.fb, 22, ry + 11, 32, 32, 8, mix(ic, C_BG, 90), 255);
     text(&U.fb, F_UI, 17, 33, ry + 17, E[i].dir ? "D" : "F", C_TEXT, 255);
     text(&U.fb, F_UI, 19, 66, ry + 8, E[i].name, C_TEXT, 255);
     char d[64], sz[16];

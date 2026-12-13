@@ -434,7 +434,7 @@ static void knock_draw(int can, float sx) {
         int g = (int)(ktime[i] - ktime[i - 1]) / 12;
         x += g < 14 ? 14 : g > 60 ? 60 : g;
       }
-      if (x < U.fb.w - 30) circle(&U.fb, x, 300, 6, mix(C_ACC, C_PURP, i * 255 / (nk > 1 ? nk : 1)), 255);
+      if (x < U.fb.w - 30) circle(&U.fb, x, 300, 6, C_ACC, 255);
     }
   }
   if (!can) return;
@@ -504,7 +504,7 @@ static void pat_sweep(int gx, int gy, float ax, float ay, float bx, float by) {
   for (int i = 0; i < n; i++) pat_take(ks[i]);
 }
 
-static uint32_t pat_col(int q, uint32_t base) { return mix(base, C_PURP, q * 255 / 8); }
+static uint32_t pat_col(int q, uint32_t base) { (void)q; return base; }
 
 static void pattern_draw(int can, float sx) {
   int gx = U.fb.w / 2 - PG + (int)sx, gy = 380;
@@ -523,7 +523,6 @@ static void pattern_draw(int can, float sx) {
   for (int q = 1; q < npat; q++) {
     float ax = gx + pat[q - 1] % 3 * PG, ay = gy + pat[q - 1] / 3 * PG, bx = gx + pat[q] % 3 * PG, by = gy + pat[q] / 3 * PG;
     uint32_t c = pat_col(q, base);
-    line_aa(&U.fb, ax, ay, bx, by, 18, c, la / 6);  /* glow */
     line_aa(&U.fb, ax, ay, bx, by, 6, c, la);       /* core */
   }
   if (can && U.down && npat) {
@@ -608,7 +607,7 @@ static void face_draw(float a) {
       char n[4];
       snprintf(n, sizeof n, "%d", dt.tm_mday);
       int cx = x0 + i * cw + cw / 2, today = i == wd;
-      if (today) rrect_vg(&U.fb, cx - 21, y - 6, 42, 70, 21, C_ACC, C_PURP, al);
+      if (today) rrect(&U.fb, cx - 21, y - 6, 42, 70, 21, C_ACC, al);
       const char *dl = tr_wday_letter(i);
       int w1 = text_width(F_UI, 15, dl), w2 = text_width(F_UI, 21, n);
       text(&U.fb, F_UI, 15, cx - w1 / 2, y + 4, dl, today ? C_TEXT : C_MUTED, al);
@@ -757,7 +756,7 @@ void lock_draw(void) {
     if (slots > 8) slots = 8;
     int gap = 22, x0 = U.fb.w / 2 - (slots - 1) * gap / 2 + (int)sx;
     for (int i = 0; i < slots; i++) {
-      if (i < shown) circle(&U.fb, x0 + i * gap, 258, 6, mix(C_ACC, C_PURP, i * 255 / (slots > 1 ? slots - 1 : 1)), 255);
+      if (i < shown) circle(&U.fb, x0 + i * gap, 258, 6, C_TEXT, 255);
       else circle(&U.fb, x0 + i * gap, 258, 5, C_MUTED, 110);
     }
     static const char *sub[10] = {0, 0, "ABC", "DEF", "GHI", "JKL", "MNO", "PQRS", "TUV", "WXYZ"};

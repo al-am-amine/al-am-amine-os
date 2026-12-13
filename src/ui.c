@@ -371,16 +371,12 @@ int ui_button(unsigned id, rect_t r, const char *label, int style) {
   float hv = ui_anim(id, held ? 1.0f : 0.0f, held ? 40 : 10);
   int rad = r.h >= 44 ? 14 : 10;
   if (style == B_ACCENT) {
-    /* signal-blue gradient, brighter while pressed */
-    uint32_t top = mix(rgb(92, 172, 255), rgb(140, 200, 255), (int)(hv * 200));
-    uint32_t bot = mix(rgb(36, 112, 230), rgb(60, 136, 245), (int)(hv * 200));
-    rrect_vg(&U.fb, r.x, r.y, r.w, r.h, rad, top, bot, 255);
-    rrect(&U.fb, r.x + rad, r.y + 1, r.w - 2 * rad, 1, 0, rgb(210, 232, 255), 90);
+    /* one solid accent; a press darkens it like ink under a finger */
+    rrect(&U.fb, r.x, r.y, r.w, r.h, rad, mix(C_ACC, C_ACC2, (int)(hv * 110)), 255);
   } else if (style != B_GHOST || hv > 0.01f) {
     uint32_t base = style == B_DANGER ? rgb(62, 22, 28) : style == B_GHOST ? C_BG : C_CARD;
     uint32_t fill_c = mix(base, style == B_DANGER ? rgb(96, 30, 38) : C_CARD2, (int)(hv * 220));
     rrect(&U.fb, r.x, r.y, r.w, r.h, rad, fill_c, style == B_GHOST ? (int)(hv * 255) : 255);
-    if (style != B_GHOST) rrect(&U.fb, r.x + rad, r.y, r.w - 2 * rad, 1, 0, rgb(255, 255, 255), 14);
   }
   uint32_t tc = style == B_DANGER ? C_BAD : style == B_ACCENT ? rgb(4, 14, 30) : C_TEXT;
   float px = r.h >= 44 ? 19 : 17;
@@ -417,7 +413,7 @@ int ui_toggle(unsigned id, int x, int y, int *v) {
   uint32_t off_c = C_CARD2;
   rrect(&U.fb, x, y, 58, 34, 17, off_c, 255);
   if (k > 0.01f) {
-    rrect_vg(&U.fb, x, y, 58, 34, 17, rgb(92, 172, 255), rgb(36, 112, 230), (int)(k * 255));
+    rrect(&U.fb, x, y, 58, 34, 17, C_ACC, (int)(k * 255));
   }
   int kx = x + 17 + (int)(k * 24);
   circle(&U.fb, kx, y + 18, 14, rgb(0, 0, 0), 60);  /* knob shadow */
@@ -454,7 +450,7 @@ int ui_segmented(unsigned id, rect_t r, const char **labels, int n, int cur) {
   float pos = cur < 0 ? 0 : was < 0 ? ui_anim_set(aid, (float)cur) : ui_anim(aid, (float)cur, 22);
   if (cur >= 0) {
     int px = r.x + 4 + (int)(pos * w);
-    rrect_vg(&U.fb, px, r.y + 4, w, r.h - 8, 11, rgb(92, 172, 255), rgb(36, 112, 230), 255);
+    rrect(&U.fb, px, r.y + 4, w, r.h - 8, 11, C_ACC, 255);
   }
   for (int i = 0; i < n; i++) {
     float on = 1 - fabsf(pos - i);
@@ -473,12 +469,11 @@ void ui_section_title(int x, int y, const char *t) {
   int i = 0;
   for (; t[i] && i < 63; i++) up[i] = t[i] >= 'a' && t[i] <= 'z' ? t[i] - 32 : t[i];
   up[i] = 0;
-  text(&U.fb, F_UI, 18, x, y, up, mix(C_MUTED, C_ACC, 150), 255);
+  text(&U.fb, F_UI, 18, x, y, up, C_MUTED, 255);
 }
 
 void ui_card(rect_t r) {
   rrect(&U.fb, r.x, r.y, r.w, r.h, 16, C_CARD, 255);
-  rrect(&U.fb, r.x + 16, r.y, r.w - 32, 1, 0, rgb(255, 255, 255), 12);
 }
 
 /* one row inside a card: optional icon, title, right-side value, optional chevron.
@@ -499,7 +494,7 @@ int ui_row(unsigned id, rect_t r, int icon, uint32_t icon_tint, const char *titl
   }
   int tx = r.x + 18;
   if (icon) {
-    rrect_vg(&U.fb, r.x + 14, r.y + (r.h - 34) / 2, 34, 34, 10, icon_tint, mix(icon_tint, C_PURP, 120), 255);
+    rrect(&U.fb, r.x + 14, r.y + (r.h - 34) / 2, 34, 34, 10, icon_tint, 255);
     icon_draw(&U.fb, icon, r.x + 31, r.y + r.h / 2, 20, rgb(255, 255, 255), 245);
     tx = r.x + 62;
   }
@@ -544,20 +539,14 @@ int ui_tile_logic(unsigned id, rect_t r, float *press) {
   return clicked;
 }
 
-/* app tile: dark glass card, gradient icon, glowing edge when pressed */
+/* app tile: a plain card with a solid icon; a press sinks it slightly */
 void ui_tile_paint(fb_t *fb, rect_t r, const char *title, const char *sub, uint32_t c0, uint32_t c1, float hv) {
   int inset = (int)(hv * 4);
   rect_t q = {r.x + inset, r.y + inset, r.w - inset * 2, r.h - inset * 2};
   rrect(fb, q.x, q.y, q.w, q.h, 18, mix(C_CARD, C_CARD2, (int)(hv * 255)), 255);
-  /* rim light: one row inside the top edge (on the edge row itself it looked
-   * detached from the card), brightest above the icon, so it flips with the layout */
-  uint32_t rl0 = mix(C_CARD, c0, 170), rl2 = C_CARD;
-  if (fb->mirror) { uint32_t t = rl0; rl0 = rl2; rl2 = t; }
-  hgrad3(fb, q.x + 18, q.y + 1, q.w - 36, 1, rl0, mix(C_CARD, c1, 200), rl2, 255);
+  (void)c1;
   int is = 50; /* icon squircle */
-  rrect(fb, q.x + 14, q.y + 16, is, is, 15, c0, 40);          /* soft drop glow */
-  rrect_vg(fb, q.x + 14, q.y + 14, is, is, 15, c0, c1, 255);
-  rrect(fb, q.x + 14, q.y + 14, is, is / 2, 15, rgb(255, 255, 255), 22); /* gloss */
+  rrect(fb, q.x + 14, q.y + 14, is, is, 15, c0, 255);
   int ic = icon_for(title);
   if (ic) icon_draw(fb, ic, q.x + 14 + is / 2, q.y + 14 + is / 2, 28, rgb(255, 255, 255), 245);
   else {
@@ -567,13 +556,12 @@ void ui_tile_paint(fb_t *fb, rect_t r, const char *title, const char *sub, uint3
   }
   text(fb, F_UI, 24, q.x + 16, q.y + q.h - 56, title, C_TEXT, 255);
   text(fb, F_UI, 17, q.x + 16, q.y + q.h - 28, sub, C_MUTED, 255);
-  if (hv > 0.01f) rrect(fb, q.x, q.y + q.h - 3, q.w, 3, 2, c0, (int)(hv * 220));
 }
 
 int ui_tile(unsigned id, rect_t r, const char *title, const char *sub, uint32_t tint) {
   float hv;
   int clicked = ui_tile_logic(id, r, &hv);
-  ui_tile_paint(&U.fb, r, title, sub, tint, mix(tint, C_PURP, 140), hv);
+  ui_tile_paint(&U.fb, r, title, sub, tint, tint, hv);
   return clicked;
 }
 
@@ -601,7 +589,7 @@ void ui_scroll_bar(unsigned id, rect_t view, int content_h) {
   int by = view.y + (int)((view.h - bh) * (off < 0 ? 0 : off > maxoff ? 1 : off / maxoff));
   int on = U.scroll_owner == id || scrolls[s].vel != 0;
   float a = ui_anim(id ^ 0x5ca1ab1e, on ? 1 : 0, on ? 20 : 4);
-  rrect(&U.fb, view.x + view.w - 5, by, 3, bh, 1, C_ACC, 30 + (int)(a * 150));
+  if (a > 0.02f) rrect(&U.fb, view.x + view.w - 5, by, 3, bh, 1, C_MUTED, (int)(a * 150)); /* only while moving */
 }
 
 int ui_scroll_ex(unsigned id, rect_t view, int content_h, int draw_bar) {
@@ -1017,7 +1005,7 @@ static void kb_paint(int i, int held) {
   uint32_t top, bot, ink = C_TEXT;
   if (k->t == KT_ENTER) { top = rgb(92, 172, 255); bot = rgb(36, 112, 230); ink = rgb(4, 14, 30); }
   else if (k->t == KT_SHIFT && U.kb_shift) { top = rgb(50, 64, 92); bot = rgb(42, 54, 78); ink = C_ACC; }
-  else if (k->t == KT_TAB && k->arg == sym_cat) { top = rgb(92, 172, 255); bot = rgb(36, 112, 230); ink = rgb(4, 14, 30); }
+  else if (k->t == KT_TAB && k->arg == sym_cat) { top = bot = C_ACC; ink = rgb(4, 14, 30); }
   else if (k->t == KT_TAB) { top = rgb(24, 29, 38); bot = rgb(20, 24, 32); ink = rgb(196, 206, 222); }
   else if (k->arg && k->t == KT_CH) { top = rgb(38, 46, 60); bot = rgb(32, 39, 52); }
   else if (special) { top = rgb(28, 34, 45); bot = rgb(23, 28, 38); ink = rgb(196, 206, 222); }
@@ -1061,7 +1049,7 @@ static void keyboard(void) {
   int H = ui_kb_height(), y0 = U.fb.h - H, W = U.fb.w;
   clip_reset(&U.fb);
   vgrad(&U.fb, y0, U.fb.h, rgb(18, 22, 30), rgb(10, 9, 16));
-  hgrad3(&U.fb, 0, y0, W, 1, C_ACC, C_PURP, C_BLUE, 160);
+  rect(&U.fb, 0, y0, W, 1, C_LINE);
   kb_layout(y0);
   /* keys answer before the slide fully settles, but only to fingers that
    * landed after that: the tap that focused a field never types a letter */

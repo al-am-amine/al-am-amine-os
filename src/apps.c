@@ -81,7 +81,7 @@ static void scan_procs(void) {
 static int proc_list(int y) {
   if (U.t - procs_t > 2000 || !procs_t) { scan_procs(); procs_t = U.t; }
   if (arm_pid && U.t - arm_t > 3000) arm_pid = 0;
-  text(&U.fb, F_UI, 15, 20, y, "PROCESSES  (by memory)", C_ACC, 255);
+  text(&U.fb, F_UI, 15, 20, y, "PROCESSES  (by memory)", C_MUTED, 255);
   y += 24;
   for (int i = 0; i < np; i++) {
     char l[64];
@@ -89,7 +89,7 @@ static int proc_list(int y) {
     text(&U.fb, F_MONO, 15, 20, y + 9, l, P[i].pid == getpid() ? C_ACC : C_TEXT, 255);
     if (P[i].pid != getpid() && P[i].pid != 1) {
       int armed = arm_pid == P[i].pid;
-      if (ui_button(ui_id("p-k", P[i].pid), (rect_t){U.fb.w - 86, y, 70, 32}, armed ? "Sure?" : "End", armed ? B_DANGER : B_GHOST)) {
+      if (ui_button(ui_id("p-k", P[i].pid), (rect_t){U.fb.w - 86, y + 2, 70, 32}, armed ? "Sure?" : "End", armed ? B_DANGER : B_NORMAL)) {
         if (!armed) { arm_pid = P[i].pid; arm_t = U.t; }
         else { kill(P[i].pid, SIGTERM); arm_pid = 0; procs_t = 0; ui_toast("Signal sent"); }
       }
@@ -158,7 +158,7 @@ static void sys_draw(void) {
   snprintf(s, sizeof s, "%d%%  %s", cap, tr(st));
   kv(&y, "Battery", s);
   if (mv) {
-    snprintf(s, sizeof s, "%d mV  %.1f C", mv, temp / 10.0);
+    snprintf(s, sizeof s, "%d mV  ·  %.1f °C", mv, temp / 10.0);
     kv(&y, "Cell", s);
   }
   int used, slept;
@@ -257,10 +257,11 @@ static int nlist;
 
 void apps_init(void) {
   const app_t *src[] = {&APP_VAULT, &APP_KBD, &APP_SYMS, &APP_TERM, &APP_KALI, &APP_NET, &APP_AUDIO, &A_SYS, &APP_FILES, &A_NOTE, &APP_SETTINGS, &A_ABOUT};
-  /* icon gradients: every app gets its own blend of orange / violet / blue */
-  /* one family: blues, indigo, cyan, teal; red/amber only where they mean something */
-  uint32_t t1[] = {C_ACC, C_PURP, C_BLUE, rgb(70, 90, 120), rgb(40, 110, 200), C_BLUE, C_PURP, C_PURP, C_ACC, rgb(96, 110, 140), rgb(90, 104, 130), C_ACC};
-  uint32_t t2[] = {C_PURP, C_ACC, C_ACC, rgb(40, 52, 72), rgb(20, 40, 90), C_ACC, C_BLUE, C_ACC2, C_BLUE, rgb(56, 66, 88), rgb(52, 62, 84), C_BLUE};
+  /* one solid colour per app, muted so the names, not the icons, carry the screen;
+   * vault, keyboard, symbols, terminal, kali, network, audio, system, files, note, settings, about */
+  uint32_t t1[] = {rgb(46, 122, 222), rgb(86, 96, 122), rgb(98, 100, 206), rgb(46, 54, 70), rgb(32, 78, 160), rgb(22, 140, 160),
+                   rgb(122, 92, 200), rgb(66, 96, 140), rgb(40, 134, 210), rgb(150, 120, 60), rgb(92, 100, 118), rgb(70, 110, 170)};
+  uint32_t *t2 = t1;
   nlist = sizeof src / sizeof src[0];
   for (int i = 0; i < nlist; i++) {
     list_store[i] = *src[i];

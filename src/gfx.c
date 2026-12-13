@@ -610,6 +610,9 @@ static glyph_t *glyph(int slot, float px, int ch) {
       float pxx = fs != slot && ((ch >= 0x600 && ch <= 0x6FF) || (ch >= 0xFB50 && ch <= 0xFEFC)) ? px * 1.3f : px;
       float sc = stbtt_ScaleForPixelHeight(fi, pxx);
       unsigned char *bm = stbtt_GetCodepointBitmap(fi, sc, sc, ch, &g->w, &g->h, &g->xo, &g->yo);
+      /* enlarged, the Arabic letters rise above the Latin ones: settle them a little so
+       * a label sits in the middle of its button like an English one does */
+      if (pxx != px) g->yo += (int)(px * 0.08f + 0.5f);
       int adv, lsb;
       stbtt_GetCodepointHMetrics(fi, ch, &adv, &lsb);
       g->adv = (int)(adv * sc + 0.5f);

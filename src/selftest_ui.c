@@ -188,9 +188,9 @@ void selftest_section(int *y) {
   int b = busy, d = done, n = nl, a = np, w = nw, f = nf;
   pthread_mutex_unlock(&m);
 
-  text(&U.fb, F_UI, 15, 22, *y, "SELF-TEST", C_ACC, 255);
+  text(&U.fb, F_UI, 15, 22, *y, "SELF-TEST", C_MUTED, 255);
   *y += 26;
-  rrect_vg(&U.fb, 14, *y, W - 28, 76, 14, C_CARD2, C_CARD, 255);
+  rrect(&U.fb, 14, *y, W - 28, 76, 14, C_CARD, 255);
   char s[128];
   if (b) snprintf(s, sizeof s, "Checking every part of the system...");
   else if (d) snprintf(s, sizeof s, tr("%d passed  ·  %d warnings  ·  %d failed"), a, w, f);

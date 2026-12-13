@@ -708,7 +708,7 @@ static void quick_sheet(void) {
   rect_a(&U.fb, 0, 40, U.fb.w, U.fb.h - 40, rgb(0, 0, 0), (int)(a * 150));
   int sy = 96 + (int)((1 - ease_out(a)) * (U.fb.h - 96));
   rrect(&U.fb, 0, sy, U.fb.w, U.fb.h - sy + 20, 20, rgb(18, 22, 30), 255);
-  hgrad3(&U.fb, 20, sy, U.fb.w - 40, 1, C_ACC, C_PURP, C_BLUE, 200);
+  rect(&U.fb, 20, sy, U.fb.w - 40, 1, C_LINE);
   text(&U.fb, F_UI, 24, 18, sy + 14, "Quick commands", C_TEXT, 255);
   if (ui_button(ui_id("qc-x", 0), (rect_t){U.fb.w - 96, sy + 6, 86, 42}, "Close", B_GHOST)) qc_open = 0;
   rect_t view = {0, sy + 56, U.fb.w, U.fb.h - sy - 56};
@@ -779,7 +779,7 @@ static void term_draw(void) {
   if (ui_button(ui_id("t-qc", 0), (rect_t){U.fb.w - 182, 44, 86, 38}, "Tools", B_NORMAL)) { qc_open = 1; U.focus = 0; }
   if (ui_button(ui_id("t-kb", kbon), (rect_t){U.fb.w - 92, 44, 86, 38}, kbon ? "Hide" : "Type", B_GHOST))
     U.focus = kbon ? 0 : ui_id("term", 0);
-  hgrad3(&U.fb, 0, 83, U.fb.w, 1, C_ACC, C_PURP, C_BLUE, 200);
+  rect(&U.fb, 0, 83, U.fb.w, 1, C_LINE);
   ui_rtl(0); /* the terminal body: English, left-to-right */
 
   /* tab strip, once there is more than one: tap to switch, x closes the current one */

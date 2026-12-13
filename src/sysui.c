@@ -90,7 +90,7 @@ static int big_row(unsigned id, rect_t r, int icon, uint32_t tint, const char *t
   int held = U.active == id && U.down && ui_hit(r) && !U.moved;
   if (U.released && U.active == id) { clicked = ui_hit(r) && !U.moved; U.active = 0; }
   rrect(&U.fb, r.x, r.y, r.w, r.h, 16, held ? rgb(46, 56, 74) : rgb(28, 35, 46), 255);
-  rrect_vg(&U.fb, r.x + 12, r.y + (r.h - 44) / 2, 44, 44, 13, mix(tint, rgb(255, 255, 255), 50), mix(tint, rgb(0, 0, 0), 50), 255);
+  rrect(&U.fb, r.x + 12, r.y + (r.h - 44) / 2, 44, 44, 13, tint, 255);
   icon_draw(&U.fb, icon, r.x + 34, r.y + r.h / 2, 24, rgb(255, 255, 255), 255);
   text(&U.fb, F_UI, 22, r.x + 70, r.y + (sub ? 12 : (r.h - 24) / 2), t, C_TEXT, 255);
   if (sub) text(&U.fb, F_UI, 16, r.x + 70, r.y + 40, sub, C_MUTED, 255);
@@ -103,7 +103,7 @@ static void power_menu(void) {
   int ch = 96 + n * (rh + gap);
   int y0 = (U.fb.h - ch) / 2 + (int)((1 - ease_out(oa)) * 60);
   rrect(&U.fb, 16, y0, U.fb.w - 32, ch, 24, rgb(17, 21, 28), (int)(oa * 250));
-  hgrad3(&U.fb, 40, y0, U.fb.w - 80, 1, C_ACC, C_PURP, C_BLUE, (int)(oa * 220));
+  rect_a(&U.fb, 40, y0, U.fb.w - 80, 1, C_LINE, (int)(oa * 255));
   if (!decoy_active()) logo_draw(&U.fb, 58, y0 + 46, 20, 1, oa);
   text(&U.fb, F_UI, 24, decoy_active() ? 36 : 90, y0 + 22, decoy_active() ? "Power" : "AL-AM-AMINE", C_TEXT, (int)(oa * 255));
   text(&U.fb, F_UI, 16, decoy_active() ? 36 : 90, y0 + 50, "Choose what the phone should do", C_MUTED, (int)(oa * 255));
@@ -133,7 +133,7 @@ static int tile(unsigned id, rect_t r, int icon, const char *t, int on) {
   if (U.pressed && ui_hit(r) && !U.active && oa > 0.9f) U.active = id;
   int held = U.active == id && U.down && ui_hit(r) && !U.moved;
   if (U.released && U.active == id) { clicked = ui_hit(r) && !U.moved; U.active = 0; }
-  if (on) rrect_vg(&U.fb, r.x, r.y, r.w, r.h, 18, rgb(92, 172, 255), rgb(36, 112, 230), 255);
+  if (on) rrect(&U.fb, r.x, r.y, r.w, r.h, 18, C_ACC, 255);
   else rrect(&U.fb, r.x, r.y, r.w, r.h, 18, held ? rgb(48, 58, 76) : rgb(30, 37, 49), 255);
   if (held && on) rrect(&U.fb, r.x, r.y, r.w, r.h, 18, rgb(255, 255, 255), 40);
   uint32_t ink = on ? rgb(4, 14, 30) : C_TEXT;
@@ -146,7 +146,7 @@ static int tile(unsigned id, rect_t r, int icon, const char *t, int on) {
 static void quick_panel(void) {
   int ph = 330, y0 = 40 - (int)((1 - ease_out(oa)) * (ph + 40));
   rrect(&U.fb, 0, y0 - 24, U.fb.w, ph + 24, 26, rgb(17, 21, 28), 252);
-  hgrad3(&U.fb, 30, y0 + ph - 1, U.fb.w - 60, 1, C_ACC, C_PURP, C_BLUE, 200);
+  rect(&U.fb, 30, y0 + ph - 1, U.fb.w - 60, 1, C_LINE);
   time_t now = time(0);
   struct tm tm;
   localtime_r(&now, &tm);
@@ -189,7 +189,7 @@ static void quick_panel(void) {
   if (U.released && U.active == id) { U.active = 0; settings_save(); }
   int fw = (S.brightness - 8) * tr.w / (255 - 8);
   rrect(&U.fb, tr.x, tr.y + 11, tr.w, 6, 3, C_CARD2, 255);
-  hgrad3(&U.fb, tr.x, tr.y + 11, fw > 1 ? fw : 1, 6, C_ACC, C_PURP, C_BLUE, 255);
+  rrect(&U.fb, tr.x, tr.y + 11, fw > 6 ? fw : 6, 6, 3, C_ACC, 255);
   circle(&U.fb, tr.x + fw, tr.y + 14, 13, C_TEXT, 255);
   /* bottom row: lock + power */
   int ry = by + 54, rw = (U.fb.w - 50) / 2;
@@ -232,7 +232,7 @@ void sysui_frame(int unlocked) {
     icon_draw(&U.fb, IC_SUN, x + 30, y + 28, 22, C_ACC, (int)(a * 255));
     int tw = w - 90, fw = (S.brightness - 8) * tw / (255 - 8);
     rrect(&U.fb, x + 56, y + 25, tw, 6, 3, C_CARD2, (int)(a * 255));
-    hgrad3(&U.fb, x + 56, y + 25, fw > 1 ? fw : 1, 6, C_ACC, C_PURP, C_BLUE, (int)(a * 255));
+    rrect(&U.fb, x + 56, y + 25, fw > 6 ? fw : 6, 6, 3, C_ACC, (int)(a * 255));
     U.animating = 1;
   } else if (hud_t) { hud_t = 0; settings_save(); }
 

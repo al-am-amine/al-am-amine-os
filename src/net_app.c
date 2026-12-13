@@ -219,7 +219,8 @@ static void net_enter(void) {
     pthread_create(&t, 0, worker, 0);
     started = 1;
   }
-  post(J_SCAN);
+  /* a scan only means something with the radio up; off, it just showed "busy" for 3 s */
+  if (wifi_running()) post(J_SCAN);
 }
 
 static void net_leave(void) {
@@ -269,28 +270,27 @@ static void net_draw(void) {
 
   /* status card */
   int conn = !strcmp(state, "COMPLETED");
-  rrect_vg(&U.fb, 14, y, W - 28, 96, 16, C_CARD2, C_CARD, 255);
-  hgrad3(&U.fb, 30, y, W - 60, 1, C_BLUE, C_PURP, C_CARD, 255);
+  rrect(&U.fb, 14, y, W - 28, 96, 16, C_CARD, 255);
   char sub[80];
   if (ap_on) {
-    text(&U.fb, F_UI, 16, 30, y + 14, "HOTSPOT", C_ACC, 255);
+    text(&U.fb, F_UI, 16, 30, y + 14, "HOTSPOT", C_MUTED, 255);
     text(&U.fb, F_UI, 22, 30, y + 36, S.ap_ssid, C_TEXT, 255);
     snprintf(sub, sizeof sub, tr("192.168.43.1  ·  %d connected"), ap_clients);
     text(&U.fb, F_MONO, 16, 30, y + 66, sub, C_GOOD, 255);
   } else {
-    text(&U.fb, F_UI, 16, 30, y + 14, "WI-FI", C_BLUE, 255);
+    text(&U.fb, F_UI, 16, 30, y + 14, "WI-FI", C_MUTED, 255);
     text(&U.fb, F_UI, 22, 30, y + 36, !on ? "Off" : conn ? ssid : state[0] ? state : "Starting", C_TEXT, 255);
     snprintf(sub, sizeof sub, "%s", ip[0] ? ip : m2[0] ? m2 : on ? tr("not connected") : tr("tap to turn on"));
     text(&U.fb, F_MONO, 16, 30, y + 66, sub, ip[0] ? C_GOOD : C_MUTED, 255);
   }
-  int live = on || ap_on;
-  if (ui_button(ui_id("n-on", live), (rect_t){W - 112, y + 26, 84, 44}, live ? "On" : "Off", live ? B_ACCENT : B_NORMAL))
-    net_set_mode(live ? 0 : 1);
-  if (isbusy) { circle(&U.fb, W - 128, y + 48, 4 + (int)(U.t / 120 % 3), C_ACC, 200); }
+  /* a switch, not a button that repeats the state the title already shows */
+  int live = on || ap_on, want = live;
+  if (ui_toggle(ui_id("n-on", 0), W - 28 - 58 - 14, y + 31, &want)) net_set_mode(want ? 1 : 0);
+  if (isbusy) { circle(&U.fb, W - 28 - 58 - 34, y + 48, 4 + (int)(U.t / 120 % 3), C_ACC, 200); }
   y += 110;
 
   if (on) {
-    text(&U.fb, F_UI, 15, 22, y, "NETWORKS", C_ACC, 255);
+    text(&U.fb, F_UI, 15, 22, y, "NETWORKS", C_MUTED, 255);
     if (ui_button(ui_id("n-scan", 0), (rect_t){W - 110, y - 10, 94, 34}, "Scan", B_GHOST)) post(J_SCAN);
     y += 30;
     for (int i = 0; i < n && i < 32; i++) {
@@ -336,7 +336,7 @@ static void net_draw(void) {
 
   /* tools */
   y += 10;
-  text(&U.fb, F_UI, 15, 22, y, "TOOLS", C_ACC, 255);
+  text(&U.fb, F_UI, 15, 22, y, "TOOLS", C_MUTED, 255);
   y += 26;
   int tw = (W - 28 - 8) / 2, yy = y;
   tool(&yy, 14, tw, "Ping 1.1.1.1", "/data/alm/bin/busybox ping -c 4 -W 2 1.1.1.1");

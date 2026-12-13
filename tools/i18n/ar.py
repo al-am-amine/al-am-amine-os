@@ -25,7 +25,7 @@ T = {
 "PROCESSES  (by memory)": "العمليات  (حسب الذاكرة)",
 "Sure?": "متأكد؟", "End": "إنهاء", "Signal sent": "أُرسلت الإشارة",
 "CPU %.0f%%": "المعالج %.0f%%", "%d MHz  %s": "%d ميغاهرتز  %s", "Processor": "المعالج",
-"%ld / %ld MB free": "%ld / %ld ميغابايت متاحة", "Memory": "الذاكرة", "Battery": "البطارية",
+"%ld / %ld MB free": "%ld من %ld ميغابايت متاحة", "Memory": "الذاكرة", "Battery": "البطارية",
 "Cell": "الخلية", "%ldh %02ldm": "%ld سا %02ld د", "Uptime": "مدة التشغيل", "Processes": "العمليات",
 "%llu MB free": "%llu ميغابايت متاحة", "Storage": "التخزين",
 "Quick note": "ملاحظة سريعة", "Type something…": "اكتب شيئًا…",

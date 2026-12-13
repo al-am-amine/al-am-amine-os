@@ -108,7 +108,7 @@ static void kb_draw(void) {
 
   /* connection card */
   uint32_t dot = connected == 1 ? C_GOOD : connected == -2 ? C_BAD : C_WARN;
-  rrect_vg(&U.fb, 14, y, W - 28, 92, 16, C_CARD2, C_CARD, 255);
+  rrect(&U.fb, 14, y, W - 28, 92, 16, C_CARD, 255);
   circle(&U.fb, 40, y + 30, 7, dot, 255);
   if (connected == 1) circle(&U.fb, 40, y + 30, 12, dot, 60);
   text(&U.fb, F_UI, 22, 58, y + 18,
