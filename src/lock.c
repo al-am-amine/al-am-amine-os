@@ -612,14 +612,20 @@ static void face_draw(float a) {
   }
   /* radios */
   const char *ns = net_state();
-  int chip_y = 640, cw = 120, gap = 14, x0 = U.fb.w / 2 - cw - gap / 2;
+  int link = net_link(); /* say what the radio is doing, not only that it is on */
+  const char *wl = !S.wifi ? "Wi-Fi off" : link == 2 ? "Hotspot" : link == 1 ? "Wi-Fi connected" : ns && ns[0] ? "Wi-Fi searching" : "Wi-Fi on";
+  const char *bl = S.bt ? "Bluetooth on" : "BT off";
+  /* each chip fits its words (Arabic runs longer), the pair stays centred */
+  int chip_y = 640, gap = 14, cw = text_width(F_UI, 16, wl) + 58, cw1 = text_width(F_UI, 16, bl) + 58;
+  int x0 = (U.fb.w - cw - gap - cw1) / 2;
   rrect(&U.fb, x0, chip_y, cw, 36, 18, rgb(255, 255, 255), al * 16 / 255);
   icon_draw(&U.fb, IC_WIFI, x0 + 24, chip_y + 18, 16, S.wifi ? C_TEXT : C_MUTED, al);
-  text(&U.fb, F_UI, 16, x0 + 40, chip_y + 10, !S.wifi ? "Wi-Fi off" : ns && ns[0] ? "Wi-Fi on" : "Wi-Fi", S.wifi ? C_TEXT : C_MUTED, al);
+  text(&U.fb, F_UI, 16, x0 + 40, chip_y + 10, wl, S.wifi ? C_TEXT : C_MUTED, al);
   int x1 = x0 + cw + gap;
+  cw = cw1;
   rrect(&U.fb, x1, chip_y, cw, 36, 18, rgb(255, 255, 255), al * 16 / 255);
   icon_draw(&U.fb, IC_BLUETOOTH, x1 + 24, chip_y + 18, 16, S.bt ? C_TEXT : C_MUTED, al);
-  text(&U.fb, F_UI, 16, x1 + 40, chip_y + 10, S.bt ? "Bluetooth" : "BT off", S.bt ? C_TEXT : C_MUTED, al);
+  text(&U.fb, F_UI, 16, x1 + 40, chip_y + 10, bl, S.bt ? C_TEXT : C_MUTED, al);
   /* hint: a chevron that rises once after the screen wakes */
   static uint64_t shown;
   if (!shown || U.t - shown > 60000) shown = U.t;

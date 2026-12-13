@@ -1,7 +1,12 @@
 /* wpa_supplicant control-socket client + Wi-Fi bring-up for AL-AM-AMINE. */
 #include "wifi.h"
 
+#include <dirent.h>
 #include <errno.h>
+#include <arpa/inet.h>
+#include <net/if.h>
+#include <netinet/in.h>
+#include <sys/ioctl.h>
 #include <fcntl.h>
 #include <poll.h>
 #include <stdio.h>
@@ -114,16 +119,18 @@ void wifi_dhcp(void) {
      "/data/alm/bin/busybox hwclock -w -u 2>/dev/null");
 }
 
+/* asked of the kernel directly: this runs every few seconds, a process each
+ * time (fork + exec of busybox) cost far more than the answer */
 int wifi_ip(char *out, int cap) {
-  FILE *p = popen("/data/alm/bin/busybox ip -4 -o addr show wlan0 2>/dev/null", "r");
   out[0] = 0;
-  if (!p) return -1;
-  char line[256];
-  if (fgets(line, sizeof line, p)) {
-    char *in = strstr(line, "inet ");
-    if (in) { sscanf(in + 5, "%31[^/ ]", out); (void)cap; }
-  }
-  pclose(p);
+  int s = socket(AF_INET, SOCK_DGRAM, 0);
+  if (s < 0) return -1;
+  struct ifreq r;
+  memset(&r, 0, sizeof r);
+  snprintf(r.ifr_name, sizeof r.ifr_name, "wlan0");
+  if (ioctl(s, SIOCGIFADDR, &r) == 0 && r.ifr_addr.sa_family == AF_INET)
+    inet_ntop(AF_INET, &((struct sockaddr_in *)&r.ifr_addr)->sin_addr, out, cap);
+  close(s);
   return out[0] ? 0 : -1;
 }
 
@@ -233,9 +240,29 @@ int wifi_status(char *state, int scap, char *ssid, int icap) {
  * Android's dnsmasq hands out 192.168.43.x and forwards DNS. If another
  * interface has a default route (mobile data), it is shared with NAT. */
 #define APD "/data/misc/wifi/alm-ap"
-int wifi_ap_running(void) {
-  return system("/data/alm/bin/busybox pidof hostapd >/dev/null 2>&1") == 0;
+/* is a process with this name alive? (reads /proc: no child process) */
+static int proc_alive(const char *name) {
+  DIR *d = opendir("/proc");
+  struct dirent *e;
+  int found = 0;
+  while (d && !found && (e = readdir(d))) {
+    if (e->d_name[0] < '1' || e->d_name[0] > '9') continue;
+    char p[48], c[32];
+    snprintf(p, sizeof p, "/proc/%s/comm", e->d_name);
+    int f = open(p, O_RDONLY);
+    if (f < 0) continue;
+    ssize_t n = read(f, c, sizeof c - 1);
+    close(f);
+    if (n <= 0) continue;
+    c[n] = 0;
+    if (c[n - 1] == '\n') c[n - 1] = 0;
+    found = !strcmp(c, name);
+  }
+  if (d) closedir(d);
+  return found;
 }
+
+int wifi_ap_running(void) { return proc_alive("hostapd"); }
 
 static void reload_driver(const char *fw) {
   char cmd[300];
@@ -284,9 +311,17 @@ void wifi_ap_off(void) {
   sh("/data/alm/bin/busybox ifconfig wlan0 down 2>/dev/null; rmmod dhd 2>/dev/null");
 }
 
+/* hotspot clients = complete ARP entries on wlan0 */
 int wifi_ap_clients(void) {
-  FILE *p = popen("/data/alm/bin/busybox awk '$6==\"wlan0\" && $3==\"0x2\"' /proc/net/arp | /data/alm/bin/busybox wc -l", "r");
+  FILE *f = fopen("/proc/net/arp", "r");
+  if (!f) return 0;
+  char line[160], ip[48], hw[24], flags[16], mac[24], mask[16], dev[16];
   int n = 0;
-  if (p) { fscanf(p, "%d", &n); pclose(p); }
+  if (fgets(line, sizeof line, f)) /* header */
+    while (fgets(line, sizeof line, f))
+      if (sscanf(line, "%47s %23s %15s %23s %15s %15s", ip, hw, flags, mac, mask, dev) == 6 && !strcmp(dev, "wlan0") &&
+          !strcmp(flags, "0x2"))
+        n++;
+  fclose(f);
   return n;
 }

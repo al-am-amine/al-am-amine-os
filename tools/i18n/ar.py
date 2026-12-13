@@ -151,6 +151,7 @@ T = {
 "Codes differ - start again": "الرمزان مختلفان - ابدأ من جديد", "Could not save passcode": "تعذّر حفظ رمز القفل",
 "Passcode set": "تم تعيين رمز القفل", "Charging": "قيد الشحن", "charging": "قيد الشحن", "battery": "البطارية", "starting": "جارٍ التشغيل", "off": "متوقف", "muted": "مكتوم", "Full": "مشحونة", "Discharging": "تفريغ", "Not charging": "لا يشحن",
 "Wi-Fi off": "Wi-Fi متوقف", "Wi-Fi on": "Wi-Fi يعمل", "BT off": "البلوتوث متوقف",
+"Wi-Fi connected": "Wi-Fi متصل", "Wi-Fi searching": "Wi-Fi يبحث", "Bluetooth on": "بلوتوث يعمل",
 "Touch or swipe up to unlock": "المس أو اسحب للأعلى لفتح القفل", "PIN": "رمز PIN", "password": "رمز المرور",
 "pattern": "النمط", "knock": "الإيقاع",
 "Draw your pattern": "ارسم نمطك", "Knock your rhythm": "اطرق إيقاعك", "Enter %s": "أدخل %s",

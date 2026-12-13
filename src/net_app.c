@@ -77,7 +77,7 @@ static void *worker(void *a) {
     pthread_mutex_lock(&m);
     struct timespec ts;
     clock_gettime(CLOCK_REALTIME, &ts);
-    ts.tv_sec += 3;
+    ts.tv_sec += U.screen_on ? 3 : 30; /* nobody looks while the screen is off */
     while (job == J_NONE) if (pthread_cond_timedwait(&cv, &m, &ts)) break;
     int j = job;
     char ssid[33], key[64], cmd[160];
