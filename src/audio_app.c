@@ -177,25 +177,34 @@ static void parse(const char *r, int with_ctl) {
   pthread_mutex_unlock(&m);
 }
 
-/* send every field that differs from what the engine has */
+/* the engine took the line: it answered OK (busy, restarting or a timeout is not OK) */
+static int sent_ok(const char *line) {
+  char r[64];
+  return cmd(line, r, sizeof r) > 0 && !strncmp(r, "OK", 2);
+}
+
+/* Send every field that differs from what the engine has. A field counts as sent
+ * only when the engine said OK; the others go again on the next round. Marking
+ * everything sent regardless left the page showing an output or a source that
+ * the engine never switched to. */
 static int push(void) {
   pthread_mutex_lock(&m);
   ctl_t c = C, o = sent;
   pthread_mutex_unlock(&m);
-  char line[64], r[64];
+  char line[64];
   int any = 0;
-#define DB(f, k) if (c.f != o.f) { snprintf(line, sizeof line, "set " k " %.1f\n", c.f / 10.0); any |= cmd(line, r, sizeof r) > 0; }
-#define IN(f, k) if (c.f != o.f) { snprintf(line, sizeof line, "set " k " %d\n", c.f); any |= cmd(line, r, sizeof r) > 0; }
+#define DB(f, k) if (c.f != o.f) { snprintf(line, sizeof line, "set " k " %.1f\n", c.f / 10.0); if (sent_ok(line)) { o.f = c.f; any = 1; } }
+#define IN(f, k) if (c.f != o.f) { snprintf(line, sizeof line, "set " k " %d\n", c.f); if (sent_ok(line)) { o.f = c.f; any = 1; } }
   DB(vol, "vol") DB(pre, "pre") DB(bass, "bass") DB(treble, "treble")
-  if (c.bal != o.bal) { snprintf(line, sizeof line, "set bal %.2f\n", c.bal / 100.0); any |= cmd(line, r, sizeof r) > 0; }
+  if (c.bal != o.bal) { snprintf(line, sizeof line, "set bal %.2f\n", c.bal / 100.0); if (sent_ok(line)) { o.bal = c.bal; any = 1; } }
   IN(xfeed, "xfeed") IN(mono, "mono") IN(mute, "mute") IN(level, "level") IN(out, "out") IN(bt, "bt") IN(net, "net")
   IN(buffer, "buffer")
   for (int i = 0; i < NB; i++)
-    if (c.eq[i] != o.eq[i]) { snprintf(line, sizeof line, "set eq%d %.1f\n", i, c.eq[i] / 10.0); any |= cmd(line, r, sizeof r) > 0; }
+    if (c.eq[i] != o.eq[i]) { snprintf(line, sizeof line, "set eq%d %.1f\n", i, c.eq[i] / 10.0); if (sent_ok(line)) { o.eq[i] = c.eq[i]; any = 1; } }
 #undef DB
 #undef IN
   pthread_mutex_lock(&m);
-  sent = c;
+  sent = o;
   pthread_mutex_unlock(&m);
   return any;
 }

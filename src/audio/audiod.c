@@ -124,7 +124,7 @@ static void push(const float *pcm, int frames, int rate, const char *name) {
   pthread_cond_signal(&rc);
   pthread_mutex_unlock(&pm);
 }
-static void from_bt(const float *p, int n, int r) { if (!net_streaming()) push(p, n, r, "bluetooth"); }
+static void from_bt(const float *p, int n, int r) { if (bt_on && !net_streaming()) push(p, n, r, "bluetooth"); } /* off means silent at once */
 static void from_net(const float *p, int n, int r) { push(p, n, r, "wifi"); } /* lossless wins */
 
 /* ------------------------------------------------------------ output */
@@ -232,9 +232,24 @@ static void *output(void *a) {
       dirty = 1;
     }
     int j = jack_plugged(), want = om == 1 ? 1 : om == 2 ? 0 : j;
-    if (want != routed || lv != routed_level) {
+    /* Jack <-> speaker while a song plays (a setting, or the plug): this period fades
+     * out on the old path, then the path switches and the next period fades in. A hard
+     * switch at full level popped, and started the speaker amplifier mid-signal. */
+    static int route_pending;
+    if (routed >= 0 && want != routed && !route_pending) {
+      for (int i = 0; i < PERIOD; i++) { float g = 1 - (float)i / PERIOD; buf[i * 2] *= g; buf[i * 2 + 1] *= g; }
+      route_pending = 1;
+      want = routed; /* the switch waits for the next period */
+    } else if (route_pending) {
+      route_pending = 0; /* the last period ended at silence: always come back in */
+      for (int i = 0; i < 256; i++) { float g = i / 256.0f; buf[i * 2] *= g; buf[i * 2 + 1] *= g; }
+    }
+    if (want != routed) {
       out_route(want, lv);
       routed = want;
+      routed_level = lv;
+    } else if (lv != routed_level) {
+      out_level(want, lv);
       routed_level = lv;
     }
     if (om == 1 && !j) p.muted = 1; /* "jack only": the speaker stays silent */

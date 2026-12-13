@@ -73,9 +73,20 @@ int jack_plugged(void) {
   return b[0] != '0';
 }
 
+/* the analog stage alone: changing the level never touches the path switches,
+ * which on this codec re-trigger the speaker amplifier */
+void out_level(int to_jack, int level) {
+  int lo = 0, hi = 0;
+  const char *l = to_jack ? "HPL Playback Volume" : "SPKL Playback Volume", *r = to_jack ? "HPR Playback Volume" : "SPKR Playback Volume";
+  if (!mix_range(l, &lo, &hi)) {
+    int v = lo + (hi - lo) * level / 100; /* level: 0..100 of the analog stage */
+    mix_set(l, v);
+    mix_set(r, v);
+  }
+}
+
 /* route the DAC to the jack (headphones / line out to speakers) or the speaker */
 void out_route(int to_jack, int level) {
-  int lo = 0, hi = 0;
   mix_set("Speaker Function", !to_jack);
   mix_set("Speaker2 Function", 0);
   mix_set("Earpiece Function", 0);
@@ -88,12 +99,7 @@ void out_route(int to_jack, int level) {
   mix_set("SPKL Mixer DACRSPKL Switch", !to_jack); /* one speaker: sum both channels */
   mix_set("SPKR Mixer DACLSPKR Switch", 0);
   mix_set("SPKR Mixer DACRSPKR Switch", 0);
-  const char *l = to_jack ? "HPL Playback Volume" : "SPKL Playback Volume", *r = to_jack ? "HPR Playback Volume" : "SPKR Playback Volume";
-  if (!mix_range(l, &lo, &hi)) {
-    int v = lo + (hi - lo) * level / 100; /* level: 0..100 of the analog stage */
-    mix_set(l, v);
-    mix_set(r, v);
-  }
+  out_level(to_jack, level);
   /* digital path: VBC unity gain, its own EQ off (ours is exact and ours to tune) */
   mix_set("VBC EQ Switch", 0);
   mix_set("VBC DACL DG Switch", 0);

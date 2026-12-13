@@ -14,3 +14,4 @@ int mix_set(const char *name, int v);
 int mix_range(const char *name, int *lo, int *hi);
 int jack_plugged(void);
 void out_route(int to_jack, int level); /* level 0..100 of the analog stage */
+void out_level(int to_jack, int level); /* the analog volume only, no path switching */

@@ -5,7 +5,9 @@
 #include "a2dp.h"
 
 #include <errno.h>
+#include <fcntl.h>
 #include <poll.h>
+#include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -35,7 +37,20 @@ static char peer[24];
 static volatile int streaming;
 static int cfg_rate, cfg_bitpool, cfg_mode, cfg_sub, cfg_blocks;
 
-void a2dp_enable(int on) { enabled = on; }
+/* switching Bluetooth audio off wakes the loop so it drops a phone already playing
+ * (it used to refuse only new connections: a connected phone kept sounding) */
+static int wake[2] = {-1, -1};
+static pthread_once_t wake_once = PTHREAD_ONCE_INIT;
+static void wake_init(void) {
+  if (pipe(wake) == 0)
+    for (int i = 0; i < 2; i++) fcntl(wake[i], F_SETFL, O_NONBLOCK), fcntl(wake[i], F_SETFD, FD_CLOEXEC);
+  else wake[0] = wake[1] = -1;
+}
+void a2dp_enable(int on) {
+  enabled = on;
+  pthread_once(&wake_once, wake_init);
+  if (wake[1] >= 0) (void)!write(wake[1], "", 1);
+}
 static volatile unsigned lost;
 unsigned a2dp_lost(void) { return lost; }
 int a2dp_streaming(void) { return streaming; }
@@ -273,6 +288,7 @@ static void ba2str(const bdaddr_t *b, char *o) { sprintf(o, "%02X:%02X:%02X:%02X
 void a2dp_run(a2dp_sink_fn fn) {
   sink = fn;
   sbc_reset(&dec);
+  pthread_once(&wake_once, wake_init);
   int ls = -1;
   time_t last_sdp = 0;
   for (;;) {
@@ -284,7 +300,11 @@ void a2dp_run(a2dp_sink_fn fn) {
     if (sig >= 0) { is = k; p[k++] = (struct pollfd){sig, POLLIN, 0}; }
     if (media >= 0) { im = k; p[k++] = (struct pollfd){media, POLLIN, 0}; }
     if (sdp_fd >= 0) { id = k; p[k++] = (struct pollfd){sdp_fd, POLLIN, 0}; }
+    int iw = -1;
+    if (wake[0] >= 0) { iw = k; p[k++] = (struct pollfd){wake[0], POLLIN, 0}; }
     if (poll(p, k, sdp_fd < 0 ? 5000 : -1) <= 0) continue; /* a timer only to retry the SDP record */
+    if (iw >= 0 && p[iw].revents) { char b[16]; while (read(wake[0], b, sizeof b) > 0) {} }
+    if (!enabled && sig >= 0) { drop_peer(); continue; } /* switched off: the phone is let go */
     if (id >= 0 && p[id].revents) { close(sdp_fd); sdp_fd = -1; } /* bluetoothd restarted: register again */
     if (p[0].revents & POLLIN) {
       struct sockaddr_l2 a;
