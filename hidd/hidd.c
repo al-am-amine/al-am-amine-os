@@ -177,7 +177,16 @@ static int register_sdp(void) {
 
 /* -------------------------------------------------------------------- HCI */
 
+static uint64_t mono_ms(void) {
+  struct timespec t;
+  clock_gettime(CLOCK_MONOTONIC, &t);
+  return (uint64_t)t.tv_sec * 1000 + t.tv_nsec / 1000000;
+}
+
+static uint64_t own_write_at; /* our own class / scan writes, so their echo is not taken for a change */
+
 static int hci_cmd(uint16_t ogf, uint16_t ocf, const uint8_t *p, uint8_t plen) {
+  if (ogf == 0x03 && (ocf == 0x0024 || ocf == 0x001a)) own_write_at = mono_ms();
   int s = socket(AF_BT, SOCK_RAW, BTPROTO_HCI);
   if (s < 0) return -1;
   struct sockaddr_hci a = {AF_BT, 0, 0};
@@ -222,6 +231,45 @@ static void keep_visibility(void) {
   if (!p || (p != buf && p[-1] != '\n')) return;
   uint8_t v = p[11] == '1' ? 0x03 : 0x02; /* visible + connectable, or paired computers only */
   hci_cmd(0x03, 0x001a, &v, 1);
+}
+
+/* bluetoothd rewrites the class and the scan mode (its discoverable timeout, a
+ * restart). Rewriting them every 20 s kept the UART busy, and the Bluetooth
+ * sleep driver then held the phone awake ~6 s each time, screen off or not.
+ * Instead a raw HCI socket watches the controller's Command Complete events,
+ * which arrive with no traffic of their own, and only a change made by
+ * another program is answered. */
+#define SOL_HCI 0
+#define HCI_FILTER 2
+struct hci_filter {
+  uint32_t type_mask;
+  uint32_t event_mask[2];
+  uint16_t opcode;
+};
+
+static int hci_watch_open(void) {
+  int s = socket(AF_BT, SOCK_RAW, BTPROTO_HCI);
+  if (s < 0) return -1;
+  struct sockaddr_hci a = {AF_BT, 0, 0};
+  struct hci_filter f;
+  memset(&f, 0, sizeof f);
+  f.type_mask = 1u << 0x04;      /* event packets */
+  f.event_mask[0] = 1u << 0x0e;  /* Command Complete */
+  if (bind(s, (struct sockaddr *)&a, sizeof a) < 0 || setsockopt(s, SOL_HCI, HCI_FILTER, &f, sizeof f) < 0) {
+    close(s);
+    return -1;
+  }
+  return s;
+}
+
+/* 1 when the event says somebody else just wrote the class or the scan mode */
+static int hci_watch_read(int s) {
+  uint8_t b[260];
+  ssize_t n = read(s, b, sizeof b);
+  if (n < 7 || b[0] != 0x04 || b[1] != 0x0e) return n < 0 && errno != EINTR && errno != EAGAIN ? -1 : 0;
+  uint16_t op = b[4] | b[5] << 8;
+  if (op != (0x03 << 10 | 0x0024) && op != (0x03 << 10 | 0x001a)) return 0;
+  return mono_ms() - own_write_at > 1500;
 }
 
 /* ------------------------------------------------------------------ L2CAP */
@@ -560,7 +608,9 @@ int main(int argc, char **argv) {
     return 1;
   }
   logm("pocket-hidd ready");
-  time_t last_class = 0;
+  keep_visibility();
+  int hw = hci_watch_open(), pairing = 0, restored = 0;
+  uint64_t fix_at = 0, last_fix = 0, hw_retry = 0;
   for (;;) {
     struct pollfd p[6];
     int n = 0;
@@ -572,9 +622,38 @@ int main(int argc, char **argv) {
     if (s_intr >= 0) { ii = n; p[n++] = (struct pollfd){s_intr, POLLIN, 0}; }
     int is = -1;
     if (sdp_fd >= 0) { is = n; p[n++] = (struct pollfd){sdp_fd, POLLIN, 0}; }
-    int r = poll(p, n, 5000);
-    if (time(0) - last_class > 20) { set_keyboard_class(); keep_visibility(); last_class = time(0); } /* bluetoothd resets them */
-    if (sdp_fd < 0 && time(0) - last_class > 5) register_sdp();
+    int ih = -1;
+    if (hw >= 0) { ih = n; p[n++] = (struct pollfd){hw, POLLIN, 0}; }
+    /* no timer unless something is due: the daemon sleeps until an event */
+    uint64_t now = mono_ms();
+    int wait = -1;
+    if (fix_at) wait = fix_at > now ? (int)(fix_at - now) : 0;
+    else if (sdp_fd < 0 || hw < 0) wait = 5000;
+    else if (time(0) < pair_until) wait = (int)(pair_until - time(0)) * 1000 + 100;
+    if (time(0) < pair_until) pairing = 1;
+    int r = poll(p, n, wait);
+    now = mono_ms();
+    if (ih >= 0 && (p[ih].revents & (POLLERR | POLLHUP | POLLNVAL))) { close(hw); hw = -1; hw_retry = now; }
+    else if (ih >= 0 && (p[ih].revents & POLLIN)) {
+      int c = hci_watch_read(hw);
+      if (c < 0) { close(hw); hw = -1; hw_retry = now; }
+      /* answered at most every 10 s, so even a program that fights back costs little */
+      else if (c && !fix_at) fix_at = (now - last_fix > 10000 ? now : last_fix + 10000) + 300;
+    }
+    if (hw < 0 && now - hw_retry >= 5000) {
+      hw_retry = now;
+      if ((hw = hci_watch_open()) >= 0) fix_at = now; /* the controller came back: set it up again */
+    }
+    if (fix_at && now >= fix_at) {
+      fix_at = 0;
+      last_fix = now;
+      set_keyboard_class();
+      keep_visibility();
+      if (++restored <= 20) logm("class / visibility changed by another program: restored");
+    }
+    if (pairing && time(0) >= pair_until) { pairing = 0; keep_visibility(); } /* "Pair new" is over */
+    static uint64_t sdp_try;
+    if (sdp_fd < 0 && now - sdp_try >= 5000) { sdp_try = now; register_sdp(); }
     if (r <= 0) continue;
     if (is >= 0 && (p[is].revents & (POLLIN | POLLHUP | POLLERR))) {
       logm("bluetoothd went away; re-registering");
