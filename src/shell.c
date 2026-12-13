@@ -367,6 +367,7 @@ static void draw_apps(void) {
 }
 
 int main(void) {
+  uint64_t t_start = now_ms();
   umask(077); /* init hands us umask 0: every file we create (lock counter, settings, logs) stays private */
   set_timezone();
   settings_load();
@@ -385,6 +386,7 @@ int main(void) {
     snprintf(p, sizeof p, "/system/fonts/%s", fall[i]);
     font_fallback(p);
   }
+  uint64_t t_fonts = now_ms();
   fb_backlight(S.brightness);
   apps_init();
   stack[depth++] = &home_app;
@@ -399,8 +401,11 @@ int main(void) {
   int was_on = 1, was_locked = 1;
   uint64_t off_at = 0;
   for (;;) {
-    int busy = U.animating || trans < 1 || (U.down && U.moved); /* a moving finger: frames at the panel rate */
+    static int started;
+    int busy = !started || U.animating || trans < 1 || (U.down && U.moved); /* the first frame at once (it used to
+                                                    wait out the 1 s idle poll); a moving finger: frames at the panel rate */
     ui_wait(busy ? 0 : U.wake_ms ? U.wake_ms : 1000); /* animating: the flip thread paces us at the panel rate */
+    started = 1;
     if (!U.screen_on) {
       if (was_on) {
         was_on = 0;
@@ -467,6 +472,12 @@ int main(void) {
     int sys = sysui_active();
     int sk = U.key, sp = U.pressed, sr = U.released, sd = U.down;
     if (sys) { U.key = K_NONE; U.pressed = U.released = U.down = 0; }
+    static int first = 1;
+    if (first) { /* startup cost, one line per start */
+      first = 0;
+      fprintf(stderr, "alm-shell: fonts %llu ms, first frame %llu ms\n", (unsigned long long)(t_fonts - t_start),
+              (unsigned long long)(now_ms() - t_start));
+    }
     if (sysui_boot_active()) {
       sysui_boot_draw();
       ui_end();

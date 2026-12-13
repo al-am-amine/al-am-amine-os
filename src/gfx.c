@@ -357,15 +357,17 @@ int font_has(int ch) {
 }
 typedef struct glyph_s { int slot, size, ch, w, h, xo, yo, adv; unsigned char *bm; } glyph_t;
 
+/* Fonts are mapped, not read: the 6.4 MB of faces (4.6 MB of it CJK) cost no
+ * startup read and no private memory; only the glyphs drawn are paged in, and
+ * those pages stay clean, so under memory pressure the kernel just drops them. */
 int font_load(int slot, const char *path) {
-  FILE *f = fopen(path, "rb");
-  if (!f) return -1;
-  fseek(f, 0, SEEK_END);
-  long n = ftell(f);
-  fseek(f, 0, SEEK_SET);
-  fonts[slot].data = malloc(n);
-  fread(fonts[slot].data, 1, n, f);
-  fclose(f);
+  int fd = open(path, O_RDONLY | O_CLOEXEC);
+  if (fd < 0) return -1;
+  off_t n = lseek(fd, 0, SEEK_END);
+  void *m = n > 0 ? mmap(0, (size_t)n, PROT_READ, MAP_PRIVATE, fd, 0) : MAP_FAILED;
+  close(fd);
+  if (m == MAP_FAILED) return -1;
+  fonts[slot].data = m;
   fonts[slot].ok = stbtt_InitFont(&fonts[slot].info, fonts[slot].data, stbtt_GetFontOffsetForIndex(fonts[slot].data, 0));
   return fonts[slot].ok ? 0 : -2;
 }
