@@ -90,3 +90,34 @@ void logo_draw(fb_t *fb, int cx, int cy, int r, float t, float glow) {
     }
   }
 }
+
+/* The boot backdrop: three soft lights in the brand colours over near-black,
+ * ordered-dithered so the dark gradients do not band. Shared by the boot
+ * splash and the shell's first screen, which picks up exactly where it ends. */
+void logo_backdrop(fb_t *s) {
+  /* each light is a Gaussian, exp(-(dx^2+dy^2)k) = exp(-dx^2 k) * exp(-dy^2 k):
+   * tabulated per column and per row, so a pixel costs a few multiplies
+   * instead of three expf (the screen was 300 ms to paint, now ~25 ms) */
+  static float ox[2048], oy[2048], px[2048], py[2048], bx[2048], by[2048];
+  if (s->w > 2048 || s->h > 2048) return;
+  for (int x = 0; x < s->w; x++) {
+    float f = (float)x / s->w;
+    ox[x] = expf(-(f - 0.05f) * (f - 0.05f) * 7) * 0.20f;
+    px[x] = expf(-(f - 0.95f) * (f - 0.95f) * 6) * 0.20f;
+    bx[x] = expf(-(f - 0.30f) * (f - 0.30f) * 6) * 0.22f;
+  }
+  for (int y = 0; y < s->h; y++) {
+    float f = (float)y / s->h;
+    oy[y] = expf(-(f - 0.12f) * (f - 0.12f) * 7);
+    py[y] = expf(-(f - 0.45f) * (f - 0.45f) * 6);
+    by[y] = expf(-(f - 1.0f) * (f - 1.0f) * 6);
+  }
+  for (int y = 0; y < s->h; y++)
+    for (int x = 0; x < s->w; x++) {
+      float o = ox[x] * oy[y], p = px[x] * py[y], b = bx[x] * by[y];
+      float d = (((x ^ y) & 3) - 1.5f) * 0.5f;
+      int R = (int)(3 + 255 * o + 140 * p + 30 * b + d), G = (int)(3 + 120 * o + 70 * p + 110 * b + d),
+          B = (int)(6 + 20 * o + 255 * p + 255 * b + d);
+      s->back[(size_t)y * s->w + x] = rgb(R < 0 ? 0 : R > 255 ? 255 : R, G < 0 ? 0 : G > 255 ? 255 : G, B < 0 ? 0 : B > 255 ? 255 : B);
+    }
+}

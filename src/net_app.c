@@ -301,7 +301,7 @@ static void net_draw(void) {
         else { sel = i; memset(psk, 0, sizeof psk); U.focus = v[i].secure ? ui_id("n-psk", 0) : 0; }
       }
       text(&U.fb, F_UI, 20, 30, y + 10, v[i].ssid, isconn ? C_GOOD : C_TEXT, 255);
-      char d[48];
+      char d[128]; /* Arabic letters are 2 bytes: room for the translated line */
       snprintf(d, sizeof d, tr("%s%s  %d dBm  %s"), isconn ? tr("connected  ") : "", v[i].secure ? tr("secured") : tr("open"), v[i].level,
                v[i].freq > 4000 ? "5 GHz" : "2.4 GHz");
       text(&U.fb, F_UI, 15, 30, y + 34, d, C_MUTED, 255);

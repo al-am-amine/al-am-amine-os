@@ -19,20 +19,6 @@ static float ease(float t) { t = clamp01(t); return 1 - (1 - t) * (1 - t) * (1 -
 #define NP 70
 static struct { float a, r0, sp, size; int c; } P[NP];
 
-static void backdrop(fb_t *s) {
-  for (int y = 0; y < s->h; y++)
-    for (int x = 0; x < s->w; x++) {
-      float fx = (float)x / s->w, fy = (float)y / s->h;
-      float o = expf(-((fx - 0.05f) * (fx - 0.05f) + (fy - 0.12f) * (fy - 0.12f)) * 7) * 0.20f;
-      float p = expf(-((fx - 0.95f) * (fx - 0.95f) + (fy - 0.45f) * (fy - 0.45f)) * 6) * 0.20f;
-      float b = expf(-((fx - 0.30f) * (fx - 0.30f) + (fy - 1.0f) * (fy - 1.0f)) * 6) * 0.22f;
-      float d = (((x ^ y) & 3) - 1.5f) * 0.5f;
-      int R = (int)(3 + 255 * o + 140 * p + 30 * b + d), G = (int)(3 + 120 * o + 70 * p + 110 * b + d),
-          B = (int)(6 + 20 * o + 255 * p + 255 * b + d);
-      s->back[(size_t)y * s->w + x] = rgb(R < 0 ? 0 : R > 255 ? 255 : R, G < 0 ? 0 : G > 255 ? 255 : G, B < 0 ? 0 : B > 255 ? 255 : B);
-    }
-}
-
 int main(int argc, char **argv) {
   fb_t fb;
   if (fb_open(&fb)) return 1;
@@ -44,7 +30,7 @@ int main(int argc, char **argv) {
 
   fb_t bg, mark_dim, mark_glow;
   surf_init(&bg, W, fb.h);
-  backdrop(&bg);
+  logo_backdrop(&bg);
   int MS = (LR + 44) * 2; /* final mark cached at two glow levels for the breathing pulse */
   surf_init(&mark_dim, MS, MS);
   surf_init(&mark_glow, MS, MS);

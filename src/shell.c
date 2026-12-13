@@ -1,4 +1,6 @@
 /* AL-AM-AMINE shell: the whole user interface (home, status bar, apps). */
+#include <dirent.h>
+#include <signal.h>
 #include <stdio.h>
 #include <sys/stat.h>
 #include <stdlib.h>
@@ -274,6 +276,25 @@ static void set_timezone(void) {
   tzset();
 }
 
+/* The boot splash keeps animating until our first frame is ready, so the
+ * screen never goes dark between them (boot.sh used to stop it first). */
+static void stop_splash(void) {
+  DIR *d = opendir("/proc");
+  struct dirent *e;
+  while (d && (e = readdir(d))) {
+    if (e->d_name[0] < '1' || e->d_name[0] > '9') continue;
+    char p[48], c[32] = "";
+    snprintf(p, sizeof p, "/proc/%s/cmdline", e->d_name);
+    FILE *f = fopen(p, "r");
+    if (!f) continue;
+    size_t n = fread(c, 1, sizeof c - 1, f);
+    fclose(f);
+    c[n] = 0;
+    if (!strcmp(c, "/sbin/alm-splash")) kill(atoi(e->d_name), SIGTERM);
+  }
+  if (d) closedir(d);
+}
+
 /* ------------------------------------------------------------------ main */
 
 /* live page restricted to the strip [0, w) that is still visible */
@@ -461,7 +482,7 @@ int main(void) {
       if (!locked && !decoy_active()) { /* the owner is back: tell them what happened */
         int n = guard_unseen();
         if (n > 0) {
-          char m[96];
+          char m[192];
           snprintf(m, sizeof m, tr("Intrusion attempts while locked: %d - see Settings > Security"), n);
           ui_toast(m);
           guard_seen();
@@ -475,6 +496,7 @@ int main(void) {
     static int first = 1;
     if (first) { /* startup cost, one line per start */
       first = 0;
+      stop_splash();
       fprintf(stderr, "alm-shell: fonts %llu ms, first frame %llu ms\n", (unsigned long long)(t_fonts - t_start),
               (unsigned long long)(now_ms() - t_start));
     }

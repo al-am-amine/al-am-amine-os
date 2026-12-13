@@ -224,6 +224,14 @@ static const unsigned char *corner_tab(int r) {
   return ctab[r];
 }
 
+/* the same coverage as the table, for radii past RMAX (big circles were
+ * drawn as plain squares: corner_tab gave up and the row took the band path) */
+static inline int corner_cov(int r, int cx, int cy) {
+  if (!cx || !cy) return 255;
+  float d = sqrtf((float)(cx * cx + cy * cy)) - r;
+  return d > 0.5f ? 0 : d > -0.5f ? (int)((0.5f - d) * 255) : 255;
+}
+
 static inline void span(uint32_t *p, int x0, int x1, uint32_t c, int a) {
   if (x0 >= x1) return;
   if (a >= 255) for (int xx = x0; xx < x1; xx++) p[xx] = c;
@@ -246,16 +254,16 @@ static void rrect_rows_(fb_t *fb, int x, int y, int w, int h, int r, uint32_t c0
     if (grad) c = mix(c0, c2, j * 255 / (h > 1 ? h - 1 : 1));
     uint32_t *p = fb->back + (size_t)yy * fb->w;
     int cy = j < r ? r - j : j >= h - r ? j - (h - r - 1) : 0;
-    if (!cy || !tab) { /* straight band */
+    if (!cy) { /* straight band */
       span(p, x < cx0 ? cx0 : x, x + w > cx1 ? cx1 : x + w, c, a);
       continue;
     }
-    const unsigned char *trow = tab + cy * (r + 1);
+    const unsigned char *trow = tab ? tab + cy * (r + 1) : 0;
     /* left corner, middle, right corner */
     for (int i = 0; i < r; i++) {
       int xx = x + i;
       if (xx < cx0 || xx >= cx1) continue;
-      int cov = trow[r - i];
+      int cov = trow ? trow[r - i] : corner_cov(r, r - i, cy);
       if (cov) p[xx] = mix(p[xx], c, cov * a / 255);
     }
     int m0 = x + r, m1 = x + w - r;
@@ -263,7 +271,7 @@ static void rrect_rows_(fb_t *fb, int x, int y, int w, int h, int r, uint32_t c0
     for (int i = w - r; i < w; i++) {
       int xx = x + i;
       if (xx < cx0 || xx >= cx1) continue;
-      int cov = trow[i - (w - r - 1)];
+      int cov = trow ? trow[i - (w - r - 1)] : corner_cov(r, i - (w - r - 1), cy);
       if (cov) p[xx] = mix(p[xx], c, cov * a / 255);
     }
   }
@@ -372,12 +380,18 @@ int font_load(int slot, const char *path) {
   return fonts[slot].ok ? 0 : -2;
 }
 
+/* A sequence cut short (a translated string truncated mid-letter) must not
+ * step over the terminating NUL: each continuation byte is checked first. */
 static int utf8_next(const char **s) {
   const unsigned char *p = (const unsigned char *)*s;
-  int c = *p++;
-  if (c >= 0xf0) { c = (c & 7) << 18 | (p[0] & 63) << 12 | (p[1] & 63) << 6 | (p[2] & 63); p += 3; }
-  else if (c >= 0xe0) { c = (c & 15) << 12 | (p[0] & 63) << 6 | (p[1] & 63); p += 2; }
-  else if (c >= 0xc0) { c = (c & 31) << 6 | (p[0] & 63); p += 1; }
+  int c = *p++, n = c >= 0xf0 ? 3 : c >= 0xe0 ? 2 : c >= 0xc0 ? 1 : 0;
+  if (n) {
+    c &= n == 3 ? 7 : n == 2 ? 15 : 31;
+    for (int i = 0; i < n; i++) {
+      if ((p[0] & 0xc0) != 0x80) { c = 0xfffd; break; } /* also stops at the NUL */
+      c = c << 6 | (*p++ & 63);
+    }
+  }
   *s = (const char *)p;
   return c;
 }

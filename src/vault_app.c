@@ -175,7 +175,7 @@ static void strength_bar(int x, int y, int w, const char *p) {
   uint32_t c = s == 0 ? C_BAD : s == 1 ? C_WARN : s == 2 ? C_ACC : C_GOOD;
   int sw = (w - 3 * 6 - 120) / 4;
   for (int i = 0; i < 4; i++) rrect(&U.fb, x + i * (sw + 6), y + 5, sw, 6, 3, i <= s ? c : C_LINE, 255);
-  char l[32];
+  char l[96];
   snprintf(l, sizeof l, tr("%s · %d bits"), nm[s], bits);
   text(&U.fb, F_UI, 16, x + 4 * (sw + 6) + 4, y, l, c, 255);
 }

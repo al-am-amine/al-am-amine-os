@@ -270,8 +270,7 @@ void sysui_frame(int unlocked) {
  * each line ticking in, then the lock screen fades in. */
 #include <sys/statfs.h>
 static int boot_state = -1; /* -1 undecided, 1 running, 0 done */
-static uint64_t boot_t0;
-static char boot_line[6][64];
+static char boot_line[6][128]; /* translated lines: Arabic letters take 2 bytes each */
 static int boot_ok[6];
 
 int sysui_boot_active(void) {
@@ -280,61 +279,124 @@ int sysui_boot_active(void) {
     if (boot_state) {
       FILE *f = fopen("/tmp/alm/booted", "w");
       if (f) fclose(f);
-      boot_t0 = U.t ? U.t : now_ms();
-      snprintf(boot_line[0], 64, lock_has_code() ? (S.guard ? "Lock and intruder trap armed" : "Screen lock armed") : "No screen lock set");
+      snprintf(boot_line[0], sizeof boot_line[0], lock_has_code() ? (S.guard ? "Lock and intruder trap armed" : "Screen lock armed") : "No screen lock set");
       boot_ok[0] = lock_has_code();
       int kali = access("/data/alm/kali.where", F_OK) == 0;
-      snprintf(boot_line[1], 64, kali ? "Kali Linux root ready" : "Kali Linux not installed");
+      snprintf(boot_line[1], sizeof boot_line[1], kali ? "Kali Linux root ready" : "Kali Linux not installed");
       boot_ok[1] = kali;
-      snprintf(boot_line[2], 64, !S.wifi ? "Wi-Fi off" : S.wifi_mode ? "Hotspot starting" : "Wi-Fi connecting");
+      snprintf(boot_line[2], sizeof boot_line[2], !S.wifi ? "Wi-Fi off" : S.wifi_mode ? "Hotspot starting" : "Wi-Fi connecting");
       boot_ok[2] = S.wifi;
-      snprintf(boot_line[3], 64, S.bt ? "Bluetooth keyboard starting" : "Bluetooth off");
+      snprintf(boot_line[3], sizeof boot_line[3], S.bt ? "Bluetooth keyboard starting" : "Bluetooth off");
       boot_ok[3] = S.bt;
       char sw[256] = "";
       FILE *z = fopen("/proc/swaps", "r");
       if (z) { fread(sw, 1, sizeof sw - 1, z); fclose(z); }
       long mem = sysconf(_SC_PHYS_PAGES) * (sysconf(_SC_PAGESIZE) / 1024) / 1024;
-      snprintf(boot_line[4], 64, strstr(sw, "zram") ? tr("Memory %ld MB + 160 MB compressed") : "Memory %ld MB", mem);
+      snprintf(boot_line[4], sizeof boot_line[4], strstr(sw, "zram") ? tr("Memory %ld MB + 160 MB compressed") : tr("Memory %ld MB"), mem);
       boot_ok[4] = 1;
       struct statfs fs;
       long freemb = statfs("/data", &fs) == 0 ? (long)((unsigned long long)fs.f_bavail * fs.f_bsize >> 20) : -1;
-      snprintf(boot_line[5], 64, tr("Storage %ld MB free"), freemb);
+      snprintf(boot_line[5], sizeof boot_line[5], tr("Storage %ld MB free"), freemb);
       boot_ok[5] = freemb > 200;
     }
   }
   return boot_state == 1;
 }
 
+/* The boot screen picks up the splash exactly where it stops (same backdrop,
+ * mark and name, same place and size), then the mark and name glide up and
+ * shrink into the system check while the backdrop dims: one continuous motion
+ * from power-on to the lock, never a cut. */
+static float lerpf(float a, float b, float t) { return a + (b - a) * t; }
+
+/* Light added over the picture: src (a mark drawn on black) scaled by sc,
+ * bilinear, centred on (cx, cy). Drawing the mark itself costs a distance
+ * field per pixel; scaling one drawn copy keeps the morph at the panel rate. */
+static void add_scaled(fb_t *d, const fb_t *s, int cx, int cy, float sc) {
+  int dw = (int)(s->w * sc), dh = (int)(s->h * sc), x0 = cx - dw / 2, y0 = cy - dh / 2;
+  if (dw < 2 || dh < 2) return;
+  int step = (int)(65536.0f / sc);
+  for (int y = 0; y < dh; y++) {
+    int yy = y0 + y;
+    if (yy < 0 || yy >= d->h) continue;
+    int sy = (int)(((y + 0.5f) / sc - 0.5f) * 65536.0f);
+    if (sy < 0) sy = 0;
+    int iy = sy >> 16, fy = (sy >> 8) & 255;
+    if (iy >= s->h - 1) { iy = s->h - 2; fy = 255; }
+    const uint32_t *r0 = s->back + (size_t)iy * s->w, *r1 = r0 + s->w;
+    uint32_t *o = d->back + (size_t)yy * d->w;
+    int sx = (int)((0.5f / sc - 0.5f) * 65536.0f);
+    for (int x = 0; x < dw; x++, sx += step) {
+      int xx = x0 + x, ix = sx < 0 ? 0 : sx >> 16, fx = sx < 0 ? 0 : (sx >> 8) & 255;
+      if (xx < 0 || xx >= d->w) continue;
+      if (ix >= s->w - 1) { ix = s->w - 2; fx = 255; }
+      uint32_t c = mix(mix(r0[ix], r0[ix + 1], fx), mix(r1[ix], r1[ix + 1], fx), fy);
+      if (!(c & 0xffffff)) continue;
+      uint32_t p = o[xx];
+      int r = (p & 255) + (c & 255), g = (p >> 8 & 255) + (c >> 8 & 255), b = (p >> 16 & 255) + (c >> 16 & 255);
+      o[xx] = 0xff000000u | (r > 255 ? 255 : r) | (g > 255 ? 255 : g) << 8 | (b > 255 ? 255 : b) << 16;
+    }
+  }
+}
+
 void sysui_boot_draw(void) {
-  float t = (U.t - boot_t0) / 1000.0f;
+  /* the timeline advances by frames shown, at most one panel period each: the
+   * first frames come while boot.sh is busy, and a time-based clock skipped
+   * most of the morph; now a slow frame slows the motion instead */
+  static float t = -1;
+  t = t < 0 ? 0 : t + (U.dt > 17 ? 16.667f : (float)U.dt) / 1000.0f;
   U.pressed = U.released = 0;
   U.key = K_NONE;
-  /* background + glow painted once; the logo joins it once it has drawn itself */
-  static fb_t bg;
-  static int logo_baked;
-  if (!bg.back) {
-    surf_init(&bg, U.fb.w, U.fb.h);
-    rect(&bg, 0, 0, bg.w, bg.h, rgb(5, 6, 10));
-    for (int r = 150; r > 0; r -= 10) circle(&bg, bg.w / 2, 210, r, rgb(40, 110, 220), 8);
+  const int W = U.fb.w, H = U.fb.h, CX = W / 2;
+  static fb_t sp, bg, mk; /* the splash's backdrop, the check screen's, the mark on black */
+  if (!bg.back) { /* all heavy pixels once, in the first frame (the splash's picture is still up) */
+    surf_init(&sp, W, H);
+    logo_backdrop(&sp);
+    surf_init(&bg, W, H);
+    rect(&bg, 0, 0, W, H, rgb(5, 6, 10));
+    for (int r = 150; r > 0; r -= 10) circle(&bg, CX, 210, r, rgb(40, 110, 220), 8);
+    int ms = (86 + 44) * 2; /* the splash's mark, same size and glow it settles at */
+    surf_init(&mk, ms, ms);
+    for (int i = 0; i < ms * ms; i++) mk.back[i] = 0xff000000u;
+    logo_draw(&mk, ms / 2, ms / 2, 86, 1, 0.8f);
   }
-  float a = t < 0.6f ? t / 0.6f : 1;
-  if (!logo_baked) { logo_draw(&bg, bg.w / 2, 210, 62, 2.0f, 1); logo_baked = 1; } /* the boot splash already drew it */
-  blit(&U.fb, &bg, 0, 0, 0, 0, U.fb.w, U.fb.h);
-  if (!logo_baked) logo_draw(&U.fb, U.fb.w / 2, 210, 62, t, a);
-  text_center(&U.fb, F_LIGHT, 34, 300, "AL-AM-AMINE", C_TEXT, (int)(a * 255));
-  text_center(&U.fb, F_UI, 17, 346, "system check", C_MUTED, (int)(a * 255));
+  /* 0.15-0.95 s: the morph */
+  float m = ease_out((t - 0.15f) / 0.8f);
+  int k = (int)(m * 255);
+  if (k >= 255) memcpy(U.fb.back, bg.back, (size_t)W * H * 4);
+  else if (k <= 0) memcpy(U.fb.back, sp.back, (size_t)W * H * 4);
+  else for (int i = 0; i < W * H; i++) U.fb.back[i] = mix(sp.back[i], bg.back[i], k);
+  /* one drawn mark, scaled: no switch to another rendering, so nothing pops */
+  add_scaled(&U.fb, &mk, CX, (int)lerpf(320, 210, m), lerpf(1, 62.0f / 86, m));
+  if (m < 1) { /* the splash's underline and motto leave as the name moves */
+    int ny = (int)lerpf(470, 300, m), uw = (int)(text_width(F_LIGHT, 46, "AL-AM-AMINE") * (1 - m));
+    float ua = 1 - m * 2.2f; /* gone before the subtitle takes its place */
+    if (uw > 2 && ua > 0) hgrad3(&U.fb, CX - uw / 2, ny + (int)lerpf(66, 48, m), uw, 2, C_ACC, C_PURP, C_BLUE, (int)(ua * 255));
+    text_center(&U.fb, F_MONO, 14, ny + 84, "personal system  \xc2\xb7  secure  \xc2\xb7  yours", rgb(138, 132, 160), (int)((1 - m) * 255));
+  }
+  text_center(&U.fb, F_LIGHT, lerpf(46, 34, m), (int)lerpf(470, 300, m), "AL-AM-AMINE", mix(rgb(250, 248, 255), C_TEXT, (int)(m * 255)), 255);
+  /* the subtitle rides under the name and arrives once the name has settled */
+  float sa = ease_out((m - 0.7f) / 0.3f);
+  text_center(&U.fb, F_UI, 17, (int)lerpf(470, 300, m) + 46, "system check", C_MUTED, (int)(sa * 255));
   for (int i = 0; i < 6; i++) {
-    float li = t - 0.5f - i * 0.22f;
+    float li = t - 0.85f - i * 0.18f;
     if (li <= 0) continue;
-    float la = li > 0.25f ? 1 : li / 0.25f;
-    int y = 400 + i * 50 + (int)((1 - la) * 12);
-    rrect(&U.fb, 40, y, U.fb.w - 80, 42, 12, rgb(19, 23, 31), (int)(la * 255));
+    float la = ease_out(li / 0.3f);
+    int y = 400 + i * 50 + (int)((1 - la) * 14);
+    rrect(&U.fb, 40, y, W - 80, 42, 12, rgb(19, 23, 31), (int)(la * 255));
     uint32_t c = boot_ok[i] ? C_GOOD : C_WARN;
     icon_draw(&U.fb, boot_ok[i] ? IC_CHECK : IC_INFO, 64, y + 21, 18, c, (int)(la * 255));
-    text(&U.fb, F_UI, 18, 88, y + 11, boot_line[i], C_TEXT, (int)(la * 255));
+    float fs = 18; /* Arabic lines run longer: shrink to fit the card rather than spill out */
+    while (fs > 13 && text_width(F_UI, fs, boot_line[i]) > W - 80 - 64) fs -= 1;
+    text(&U.fb, F_UI, fs, 88, y + 11 + (int)((18 - fs) / 2), boot_line[i], C_TEXT, (int)(la * 255));
   }
-  float out = t - 2.6f; /* fade out into the lock screen */
-  if (out > 0) rect_a(&U.fb, 0, 0, U.fb.w, U.fb.h, rgb(0, 0, 0), out > 0.4f ? 255 : (int)(out / 0.4f * 255));
-  if (t > 3.0f) boot_state = 0;
+  float out = t - 2.9f; /* fade into the lock screen */
+  if (out > 0) rect_a(&U.fb, 0, 0, W, H, rgb(0, 0, 0), out > 0.4f ? 255 : (int)(out / 0.4f * 255));
+  if (t > 3.3f) {
+    boot_state = 0;
+    surf_free(&sp); /* 1.5 MB each, never needed again this boot */
+    surf_free(&bg);
+    surf_free(&mk);
+  }
   U.animating = 1;
 }

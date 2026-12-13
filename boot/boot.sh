@@ -6,14 +6,14 @@ export HOME=/data/alm/home
 mkdir -p /tmp/alm /data/alm/home
 chmod 0711 /tmp/alm   # adb (shell uid) may fetch dev screenshots by exact name
 chmod 0700 /data/alm
-# 1. the user interface replaces the boot splash
+# 1. the user interface takes over from the boot splash (the shell stops the
+#    splash itself once its first frame is ready, so the screen never goes dark)
 if [ -x /data/alm/alm-shell ]; then
-  for p in /proc/[0-9]*; do
-    case "$(cat $p/cmdline 2>/dev/null)" in /sbin/alm-splash*) kill ${p#/proc/};; esac
-  done
   # -r: if the interface ever stops, it comes straight back (the screen never stays dark)
   /data/alm/bin/alm-run -d -r -l /tmp/alm/shell.log -- /data/alm/alm-shell
 fi
+# the rest is housekeeping: it yields the single core to the boot animation
+busybox renice -n 10 -p $$ >/dev/null 2>&1
 # 2. storage: SD card (vfat or ext4) on /sdcard
 mkdir -p /sdcard
 for dev in /dev/block/mmcblk1p1 /dev/block/mmcblk1; do
@@ -48,5 +48,6 @@ if [ -e /sys/block/zram0 ] && ! busybox grep -q zram0 /proc/swaps; then
   echo 80 > /proc/sys/vm/swappiness
   echo 50 > /proc/sys/vm/vfs_cache_pressure
 fi
-# 5. services
+# 5. services (back at normal priority: daemons started here keep it)
+busybox renice -n -10 -p $$ >/dev/null 2>&1  # renice -n is relative: back to 0
 busybox grep -q '^bt=0' /data/alm/settings.conf 2>/dev/null || sh /data/alm/bin/bt-up.sh
