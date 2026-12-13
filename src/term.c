@@ -390,8 +390,8 @@ static void term_enter(void) {
     write_rc();
     spawn();
     const char *motd = S.term_kali && access("/data/alm/kali.where", F_OK) == 0
-        ? "\033[38;5;208m AL-AM-AMINE\033[0m \033[38;5;141m\xc2\xb7 Kali Linux\033[0m  \033[38;5;245mroot \xc2\xb7 apt \xc2\xb7 'kali setup' adds tools\033[0m\r\n"
-        : "\033[38;5;208m AL-AM-AMINE\033[0m \033[38;5;141mterminal\033[0m  \033[38;5;245mtype 'kali' for Kali Linux, 'alpine' for Alpine\033[0m\r\n";
+        ? "\033[38;5;208m AL-AM-AMINE\033[0m \033[38;5;141m\xc2\xb7 Kali Linux\033[0m  \033[38;5;245mroot \xc2\xb7 apt \xc2\xb7 kali setup\033[0m\r\n"
+        : "\033[38;5;208m AL-AM-AMINE\033[0m \033[38;5;141mterminal\033[0m  \033[38;5;245mkali \xc2\xb7 alpine\033[0m\r\n";
     feed((const unsigned char *)motd, strlen(motd));
   }
   if (pending_set) {
@@ -556,9 +556,9 @@ static void term_draw(void) {
   /* while the quick sheet is up, the terminal underneath takes no touches */
   int sp = U.pressed, sr = U.released, sd = U.down;
   if (qc_open) U.pressed = U.released = U.down = 0;
-  /* the terminal is the one place that stays English and left-to-right */
-  ui_rtl(0);
-  /* header with title + keyboard toggle */
+  /* the header follows the interface language like every other app (back and
+   * title at the reading start); only the terminal itself stays left-to-right */
+  ui_rtl(ui_lang == LANG_AR);
   rect(&U.fb, 0, 40, U.fb.w, 44, rgb(7, 9, 13));
   if (ui_button(ui_id("t-back", 0), (rect_t){2, 42, 50, 42}, "\xe2\x80\xb9", B_GHOST)) { app_pop(); return; }
   char tt[48];
@@ -570,6 +570,7 @@ static void term_draw(void) {
   if (ui_button(ui_id("t-kb", kbon), (rect_t){U.fb.w - 92, 44, 86, 38}, kbon ? "Hide" : "Type", B_GHOST))
     U.focus = kbon ? 0 : ui_id("term", 0);
   hgrad3(&U.fb, 0, 83, U.fb.w, 1, C_ACC, C_PURP, C_BLUE, 200);
+  ui_rtl(0); /* the terminal body: English, left-to-right */
 
   /* keys typed on the on-screen keyboard */
   if (U.kb_nev) {

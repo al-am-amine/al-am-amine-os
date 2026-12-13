@@ -524,7 +524,11 @@ void ui_tile_paint(fb_t *fb, rect_t r, const char *title, const char *sub, uint3
   int inset = (int)(hv * 4);
   rect_t q = {r.x + inset, r.y + inset, r.w - inset * 2, r.h - inset * 2};
   rrect(fb, q.x, q.y, q.w, q.h, 18, mix(C_CARD, C_CARD2, (int)(hv * 255)), 255);
-  hgrad3(fb, q.x + 18, q.y, q.w - 36, 1, mix(C_CARD, c0, 170), mix(C_CARD, c1, 200), C_CARD, 255); /* rim light */
+  /* rim light: one row inside the top edge (on the edge row itself it looked
+   * detached from the card), brightest above the icon, so it flips with the layout */
+  uint32_t rl0 = mix(C_CARD, c0, 170), rl2 = C_CARD;
+  if (fb->mirror) { uint32_t t = rl0; rl0 = rl2; rl2 = t; }
+  hgrad3(fb, q.x + 18, q.y + 1, q.w - 36, 1, rl0, mix(C_CARD, c1, 200), rl2, 255);
   int is = 50; /* icon squircle */
   rrect(fb, q.x + 14, q.y + 16, is, is, 15, c0, 40);          /* soft drop glow */
   rrect_vg(fb, q.x + 14, q.y + 14, is, is, 15, c0, c1, 255);

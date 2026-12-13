@@ -210,8 +210,13 @@ static void about_draw(void) {
   int y = b.y + 30;
   text_center(&U.fb, F_LIGHT, 44, y, "AL-AM-AMINE", C_TEXT, 255);
   y += 64;
-  text_center(&U.fb, F_MONO, 18, y, "personal operating system", C_ACC, 255);
-  y += 50;
+  text_center(&U.fb, F_UI, 20, y, "personal operating system", C_ACC, 255); /* the mono face spaces Arabic words far apart */
+  y += 34;
+#ifndef ALM_VERSION
+#define ALM_VERSION "dev"
+#endif
+  text_center(&U.fb, F_MONO, 16, y, ALM_VERSION, C_MUTED, 255);
+  y += 44;
   char s[128], k[128];
   read_str("/proc/sys/kernel/osrelease", k, sizeof k);
   snprintf(s, sizeof s, tr("kernel %s"), k);

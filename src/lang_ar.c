@@ -383,6 +383,7 @@ const char *const AR_CAT[][2] = {
   {"Too many attempts", "محاولات كثيرة جدًا"},
   {"Too many tries - locked for a while", "محاولات كثيرة جدًا - مقفل لبعض الوقت"},
   {"Tool packs and sizes", "حزم الأدوات وأحجامها"},
+  {"Tools", "أدوات"},
   {"Touch or swipe up to unlock", "المس أو اسحب للأعلى لفتح القفل"},
   {"Traffic", "حركة البيانات"},
   {"Trap intruders", "إيقاع المتطفلين"},

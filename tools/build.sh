@@ -45,10 +45,12 @@ if [ "${1:-}" = check ]; then
 fi
 
 need_ndk
+# the version shown in About: the release tag in CI, else what git can tell
+case "${GITHUB_REF_NAME:-}" in v*) VER=$GITHUB_REF_NAME ;; *) VER=$(git describe --tags --always --dirty 2>/dev/null || echo dev) ;; esac
 progs=${*:-alm-shell alm-audio alm-splash alm-run alm-hci alm-wifi pocket-hidd hidctl}
 for p in $progs; do
   # shellcheck disable=SC2046
-  if log=$("$CC" $CFLAGS -o "out/$p.new" $(srcs "$p") -lm 2>&1); then rc=0; else rc=$?; fi
+  if log=$("$CC" $CFLAGS -DALM_VERSION="\"$VER\"" -o "out/$p.new" $(srcs "$p") -lm 2>&1); then rc=0; else rc=$?; fi
   echo "$log" | grep -E "error|warning" >&2 || true
   # a failed build never leaves the previous binary looking fresh
   [ $rc = 0 ] || { rm -f "out/$p.new"; echo "build failed: $p" >&2; exit 1; }

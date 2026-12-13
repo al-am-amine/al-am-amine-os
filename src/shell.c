@@ -98,6 +98,7 @@ static struct { uint64_t at; int cap, chg, link, bt; } sb;
 
 static void status_bar(const char *title) {
   (void)title;
+  ui_rtl(ui_lang == LANG_AR); /* whatever direction the page below left behind */
   if (!sb.at || U.t - sb.at > 2000) {
     sb.at = U.t;
     sb.cap = read_int("/sys/class/power_supply/battery/capacity", -1);

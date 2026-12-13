@@ -126,7 +126,7 @@ T = {
 "%s%s battery %d%%": "%s%s البطارية %d%%", "accelerometer · ": "مقياس التسارع · ", "vibrator ·": "الهزّاز ·",
 "Sensors": "المستشعرات", "USB host": "مضيف USB", "none: no external adapters": "غير متوفر: لا محوّلات خارجية",
 "TOOLS": "الأدوات", "All tools": "كل الأدوات", "%d of %d installed": "%d من %d مثبّتة",
-"Run": "تشغيل", "Type": "كتابة", "Get": "تثبيت", "Install the %s pack": "تثبيت حزمة %s",
+"Run": "تشغيل", "Type": "كتابة", "Tools": "أدوات", "Get": "تثبيت", "Install the %s pack": "تثبيت حزمة %s",
 "MAINTENANCE": "الصيانة", "Update Kali": "تحديث Kali", "Tool packs and sizes": "حزم الأدوات وأحجامها",
 "Remove a tool": "إزالة أداة", "Space used": "المساحة المستخدمة",
 # ---- Keyboard

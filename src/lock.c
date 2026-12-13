@@ -361,8 +361,13 @@ static int key(int i, int cx, int cy, const char *label, const char *sub) {
   float hv = ui_anim(id, held ? 1 : 0, held ? 50 : 8);
   circle(&U.fb, cx, cy, r, mix(rgb(255, 255, 255), C_ACC, (int)(hv * 255)), 16 + (int)(hv * 120));
   circle(&U.fb, cx, cy, r - 1, C_BG, 120 - (int)(hv * 60));
-  int lw = text_width(F_LIGHT, 30, label);
-  text(&U.fb, F_LIGHT, 30, cx - lw / 2, cy - (sub ? 24 : 18), label, C_TEXT, 255);
+  /* delete and confirm are drawn as icons: a bare "<" and "OK" read as placeholders */
+  int ic = !strcmp(label, "<") ? IC_DEL : !strcmp(label, "OK") ? IC_CHECK : 0;
+  if (ic) icon_draw(&U.fb, ic, cx, cy, 28, ic == IC_CHECK ? C_ACC : C_TEXT, 255);
+  else {
+    int lw = text_width(F_LIGHT, 30, label);
+    text(&U.fb, F_LIGHT, 30, cx - lw / 2, cy - (sub ? 24 : 18), label, C_TEXT, 255);
+  }
   if (sub) {
     int sw = text_width(F_UI, 13, sub);
     text(&U.fb, F_UI, 13, cx - sw / 2, cy + 12, sub, C_MUTED, 255);
