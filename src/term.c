@@ -1,5 +1,6 @@
-/* AL-AM-AMINE Terminal: a VT100/xterm subset emulator on a pty running
- * BusyBox ash, with scrollback, 256 colours, alt screen and an extra-keys row. */
+/* AL-AM-AMINE Terminal: an xterm-compatible emulator on ptys running Kali's shell (or BusyBox ash),
+ * in up to 6 tabs, with scrollback, 256 colours, the alt screen, DEC line drawing, application
+ * cursor keys and a two-page extra-keys row (Ctrl, Alt, arrows, Home/End, PgUp/PgDn, F1-F12). */
 #define _GNU_SOURCE
 #include <dirent.h>
 #include <errno.h>
@@ -23,25 +24,71 @@
 #define SB_LINES 600
 #define FPX 15.0f /* ~52 columns: readable on this small screen, still enough for tools */
 
-enum { A_BOLD = 1, A_REV = 2, A_UL = 4 };
+enum { A_BOLD = 1, A_REV = 2, A_UL = 4, A_DIM = 8, A_IT = 16, A_HID = 32, A_STRIKE = 64 };
 typedef struct { uint32_t ch; uint16_t fg, bg; uint8_t at; } cell_t; /* fg/bg 256 = default */
 
-static cell_t pri[ROWS_MAX][COLS_MAX], alt[ROWS_MAX][COLS_MAX], (*scr)[COLS_MAX] = pri;
-static cell_t sb[SB_LINES][COLS_MAX];
-static int sb_head, sb_n; /* ring buffer of scrolled-off lines */
-static int cols = 56, rows = 24, cx, cy, scx, scy, top, bot, wrapnext, cursor_on = 1, using_alt;
-static uint16_t cfg = 256, cbg = 256;
-static uint8_t cat_;
-static int mfd = -1, pid = -1, ctrl, cw = 8, lh = 17, view_back; /* lines scrolled back */
-static int in_kali;             /* the shell we spawned is Kali's zsh */
-static char pending[320];       /* queued by term_run() for the next enter */
+/* one tab: a pty, its shell and the screen it draws */
+typedef struct {
+  cell_t pri_[ROWS_MAX][COLS_MAX], alt_[ROWS_MAX][COLS_MAX], (*scr_)[COLS_MAX];
+  cell_t sb_[SB_LINES][COLS_MAX];
+  int sb_head_, sb_n_; /* ring buffer of scrolled-off lines */
+  int cols_, rows_, cx_, cy_, scx_, scy_, top_, bot_, wrapnext_, cursor_on_, using_alt_;
+  uint16_t cfg_, cbg_, scfg_, scbg_;
+  uint8_t cat_, scat_;
+  int mfd_, pid_, view_back_; /* lines scrolled back */
+  int in_kali_;               /* the shell we spawned is Kali's */
+  char sendq_[360];           /* a queued line waits for a fresh shell's first prompt */
+  int sendq_n_;
+  int st_, csi_n_, csi_p_[16], csi_priv_, utf_need_;
+  uint32_t utf_cp_;
+  char osc_[96];
+  int osc_n_;
+  int appcur_, appkp_, nowrap_, insert_; /* DECCKM, DECKPAM, DECAWM off, IRM */
+  int g0acs_, g1acs_, shift_out_;        /* DEC special graphics in G0/G1, SO active */
+  char title_[64];
+} sess_t;
+
+#define NTAB 6
+static sess_t *tabs[NTAB], *t;
+static int ntab, cur;
+#define pri (t->pri_)
+#define alt (t->alt_)
+#define scr (t->scr_)
+#define sb (t->sb_)
+#define sb_head (t->sb_head_)
+#define sb_n (t->sb_n_)
+#define cols (t->cols_)
+#define rows (t->rows_)
+#define cx (t->cx_)
+#define cy (t->cy_)
+#define scx (t->scx_)
+#define scy (t->scy_)
+#define top (t->top_)
+#define bot (t->bot_)
+#define wrapnext (t->wrapnext_)
+#define cursor_on (t->cursor_on_)
+#define using_alt (t->using_alt_)
+#define cfg (t->cfg_)
+#define cbg (t->cbg_)
+#define cat_ (t->cat_)
+#define mfd (t->mfd_)
+#define pid (t->pid_)
+#define view_back (t->view_back_)
+#define in_kali (t->in_kali_)
+#define sendq (t->sendq_)
+#define sendq_n (t->sendq_n_)
+#define st (t->st_)
+#define csi_n (t->csi_n_)
+#define csi_p (t->csi_p_)
+#define csi_priv (t->csi_priv_)
+#define utf_need (t->utf_need_)
+#define utf_cp (t->utf_cp_)
+#define title (t->title_)
+
+static int ctrl, alt_key, xk_page, cw = 8, lh = 17;
+static char pending[320]; /* queued by term_run() for the next enter */
 static int pending_run, pending_set;
-static char sendq[360];         /* a queued line waits for a fresh shell's first prompt */
-static int sendq_n;
-static int st, csi_n, csi_p[16], csi_priv, utf_need;
-static uint32_t utf_cp;
 static int dirty = 1;
-static char title[64] = "Terminal";
 
 static uint32_t pal[256];
 
@@ -72,19 +119,19 @@ static void push_sb(cell_t *l) {
   if (sb_n < SB_LINES) sb_n++;
 }
 
-static void scroll_up(int t, int b, int n) {
+static void scroll_up(int a, int b, int n) {
   for (int k = 0; k < n; k++) {
-    if (t == 0) push_sb(scr[0]);
-    memmove(scr[t], scr[t + 1], sizeof scr[0] * (b - t));
+    if (a == 0) push_sb(scr[0]);
+    memmove(scr[a], scr[a + 1], sizeof scr[0] * (b - a));
     clear_line(scr[b], 0, COLS_MAX);
   }
   dirty = 1;
 }
 
-static void scroll_down(int t, int b, int n) {
+static void scroll_down(int a, int b, int n) {
   for (int k = 0; k < n; k++) {
-    memmove(scr[t + 1], scr[t], sizeof scr[0] * (b - t));
-    clear_line(scr[t], 0, COLS_MAX);
+    memmove(scr[a + 1], scr[a], sizeof scr[0] * (b - a));
+    clear_line(scr[a], 0, COLS_MAX);
   }
   dirty = 1;
 }
@@ -94,13 +141,25 @@ static void newline(void) {
   else if (cy < rows - 1) cy++;
 }
 
+/* DEC special graphics (ESC ( 0): what ncurses draws boxes and lines with */
+static uint32_t dec_graphics(uint32_t c) {
+  static const uint16_t m[] = {0x25C6, 0x2592, 0x2409, 0x240C, 0x240D, 0x240A, 0x00B0, 0x00B1, 0x2424, 0x240B,
+                               0x2518, 0x2510, 0x250C, 0x2514, 0x253C, 0x23BA, 0x23BB, 0x2500, 0x23BC, 0x23BD,
+                               0x251C, 0x2524, 0x2534, 0x252C, 0x2502, 0x2264, 0x2265, 0x03C0, 0x2260, 0x00A3, 0x00B7};
+  return c >= 0x60 && c <= 0x7E ? m[c - 0x60] : c;
+}
+
 static void put(uint32_t ch) {
+  if ((t->shift_out_ ? t->g1acs_ : t->g0acs_) && ch < 0x80) ch = dec_graphics(ch);
   if (wrapnext) { cx = 0; newline(); wrapnext = 0; }
+  if (t->insert_ && cx < cols - 1) memmove(&scr[cy][cx + 1], &scr[cy][cx], sizeof(cell_t) * (cols - cx - 1));
   scr[cy][cx] = (cell_t){ch, cfg, cbg, cat_};
-  if (cx == cols - 1) wrapnext = 1;
+  if (cx == cols - 1) wrapnext = !t->nowrap_;
   else cx++;
   dirty = 1;
 }
+
+static uint32_t last_ch = ' ';
 
 static int P(int i, int def) { return i < csi_n && csi_p[i] > 0 ? csi_p[i] : def; }
 
@@ -118,11 +177,18 @@ static void sgr(void) {
     int p = csi_p[i];
     if (p == 0) { cfg = cbg = 256; cat_ = 0; }
     else if (p == 1) cat_ |= A_BOLD;
+    else if (p == 2) cat_ |= A_DIM;
+    else if (p == 3) cat_ |= A_IT;
     else if (p == 4) cat_ |= A_UL;
     else if (p == 7) cat_ |= A_REV;
-    else if (p == 22) cat_ &= ~A_BOLD;
+    else if (p == 8) cat_ |= A_HID;
+    else if (p == 9) cat_ |= A_STRIKE;
+    else if (p == 21 || p == 22) cat_ &= ~(A_BOLD | A_DIM);
+    else if (p == 23) cat_ &= ~A_IT;
     else if (p == 24) cat_ &= ~A_UL;
     else if (p == 27) cat_ &= ~A_REV;
+    else if (p == 28) cat_ &= ~A_HID;
+    else if (p == 29) cat_ &= ~A_STRIKE;
     else if (p >= 30 && p <= 37) cfg = p - 30;
     else if (p == 39) cfg = 256;
     else if (p >= 40 && p <= 47) cbg = p - 40;
@@ -183,20 +249,36 @@ static void csi(char f) {
     case 'P': { int n = P(0, 1); memmove(&scr[cy][cx], &scr[cy][cx + n < cols ? cx + n : cols], sizeof(cell_t) * (cols - cx - n > 0 ? cols - cx - n : 0)); clear_line(scr[cy], cols - n, cols); dirty = 1; break; }
     case '@': { int n = P(0, 1); if (cx + n < cols) memmove(&scr[cy][cx + n], &scr[cy][cx], sizeof(cell_t) * (cols - cx - n)); clear_line(scr[cy], cx, cx + n); dirty = 1; break; }
     case 'X': clear_line(scr[cy], cx, cx + P(0, 1)); dirty = 1; break;
-    case 'm': sgr(); break;
+    case 'm': if (csi_priv) break; sgr(); break;
+    case 'b': { int n = P(0, 1); if (n > cols * rows) n = cols * rows; while (n--) put(last_ch); break; } /* REP */
+    case 'I': for (int n = P(0, 1); n--;) { cx = (cx / 8 + 1) * 8; if (cx >= cols) { cx = cols - 1; break; } } break;
+    case 'Z': for (int n = P(0, 1); n--;) { cx = cx > 0 ? (cx - 1) / 8 * 8 : 0; } break;
+    case '`': cx = P(0, 1) - 1; clampc(); break;
+    case 'a': cx += P(0, 1); clampc(); break;
+    case 'e': cy += P(0, 1); clampc(); break;
     case 'r': top = P(0, 1) - 1; bot = P(1, rows) - 1; if (top < 0 || bot >= rows || top >= bot) { top = 0; bot = rows - 1; } cx = cy = 0; break;
     case 's': scx = cx; scy = cy; break;
     case 'u': cx = scx; cy = scy; clampc(); break;
-    case 'n': if (P(0, 0) == 6 && mfd >= 0) { char b[32]; int n = snprintf(b, sizeof b, "\033[%d;%dR", cy + 1, cx + 1); write(mfd, b, n); } break;
-    case 'c': if (mfd >= 0) write(mfd, "\033[?6c", 5); break;
+    case 'n':
+      if (P(0, 0) == 6 && mfd >= 0) { char b[32]; int n = snprintf(b, sizeof b, "\033[%d;%dR", cy + 1, cx + 1); write(mfd, b, n); }
+      else if (P(0, 0) == 5 && mfd >= 0) write(mfd, "\033[0n", 4);
+      break;
+    case 'c': /* primary: a VT220 with colour; secondary (>): xterm */
+      if (mfd >= 0 && csi_priv == '>') write(mfd, "\033[>41;354;0c", 13);
+      else if (mfd >= 0 && !csi_priv) write(mfd, "\033[?62;22c", 11);
+      break;
+    case 't': if (P(0, 0) == 18 && mfd >= 0) { char b[32]; int n = snprintf(b, sizeof b, "\033[8;%d;%dt", rows, cols); write(mfd, b, n); } break;
     case 'h': case 'l': {
       int on = f == 'h';
-      if (csi_priv) for (int i = 0; i < csi_n; i++) {
+      if (csi_priv == '?') for (int i = 0; i < csi_n; i++) {
+        if (csi_p[i] == 1) t->appcur_ = on;
+        if (csi_p[i] == 7) t->nowrap_ = !on;
         if (csi_p[i] == 25) cursor_on = on;
         if (csi_p[i] == 1049 || csi_p[i] == 47 || csi_p[i] == 1047) {
           if (on) { scx = cx; scy = cy; set_alt(1); } else { set_alt(0); cx = scx; cy = scy; }
         }
       }
+      else if (!csi_priv) for (int i = 0; i < csi_n; i++) if (csi_p[i] == 4) t->insert_ = on;
       dirty = 1;
       break;
     }
@@ -216,37 +298,57 @@ static void feed(const unsigned char *b, int n) {
       if (c == '\n' || c == 11 || c == 12) { newline(); wrapnext = 0; continue; }
       if (c == 8) { if (cx > 0) cx--; wrapnext = 0; continue; }
       if (c == '\t') { cx = (cx / 8 + 1) * 8; if (cx >= cols) cx = cols - 1; continue; }
+      if (c == 14) { t->shift_out_ = 1; continue; }
+      if (c == 15) { t->shift_out_ = 0; continue; }
       if (c == 7 || c < 32) continue;
       if (c >= 0xF0) { utf_cp = c & 7; utf_need = 3; continue; }
       if (c >= 0xE0) { utf_cp = c & 15; utf_need = 2; continue; }
       if (c >= 0xC0) { utf_cp = c & 31; utf_need = 1; continue; }
       put(c);
+      last_ch = c;
     } else if (st == 1) { /* after ESC */
       st = 0;
       if (c == '[') { st = 2; csi_n = 0; csi_priv = 0; memset(csi_p, 0, sizeof csi_p); }
-      else if (c == ']') st = 3;
-      else if (c == '(' || c == ')') st = 4;
-      else if (c == '7') { scx = cx; scy = cy; }
-      else if (c == '8') { cx = scx; cy = scy; clampc(); }
+      else if (c == ']') { st = 3; t->osc_n_ = 0; }
+      else if (c == '(') st = 4;
+      else if (c == ')') st = 5;
+      else if (c == 'P' || c == '_' || c == '^' || c == 'X') st = 6; /* DCS, APC, PM, SOS: skipped to ST */
+      else if (c == '#' || c == '%' || c == ' ') st = 7;              /* one more byte, ignored */
+      else if (c == '=') t->appkp_ = 1;
+      else if (c == '>') t->appkp_ = 0;
+      else if (c == '7') { scx = cx; scy = cy; t->scfg_ = cfg; t->scbg_ = cbg; t->scat_ = cat_; }
+      else if (c == '8') { cx = scx; cy = scy; cfg = t->scfg_; cbg = t->scbg_; cat_ = t->scat_; clampc(); }
       else if (c == 'M') { if (cy == top) scroll_down(top, bot, 1); else if (cy > 0) cy--; }
       else if (c == 'D') newline();
       else if (c == 'E') { cx = 0; newline(); }
-      else if (c == 'c') { cfg = cbg = 256; cat_ = 0; cx = cy = 0; top = 0; bot = rows - 1; for (int y = 0; y < rows; y++) clear_line(scr[y], 0, COLS_MAX); }
+      else if (c == 'c') {
+        cfg = cbg = 256; cat_ = 0; cx = cy = 0; top = 0; bot = rows - 1;
+        t->appcur_ = t->appkp_ = t->nowrap_ = t->insert_ = t->g0acs_ = t->g1acs_ = t->shift_out_ = 0;
+        cursor_on = 1;
+        set_alt(0);
+        for (int y = 0; y < rows; y++) clear_line(scr[y], 0, COLS_MAX);
+      }
     } else if (st == 2) { /* CSI */
-      if (c == '?' || c == '>' || c == '=') csi_priv = 1;
+      if (c == '?' || c == '>' || c == '=' || c == '<') csi_priv = c;
       else if (c >= '0' && c <= '9') { if (!csi_n) csi_n = 1; csi_p[csi_n - 1] = csi_p[csi_n - 1] * 10 + (c - '0'); }
       else if (c == ';') { if (!csi_n) csi_n = 1; if (csi_n < 16) csi_n++; }
       else if (c >= 0x40 && c <= 0x7E) { csi(c); st = 0; }
     } else if (st == 3) { /* OSC: ESC ] ... BEL or ST */
-      static char osc[80];
-      static int on;
+      char *osc = t->osc_;
       if (c == 7 || c == 27) {
-        osc[on] = 0;
+        osc[t->osc_n_] = 0;
         if ((osc[0] == '0' || osc[0] == '2') && osc[1] == ';') snprintf(title, sizeof title, "%s", osc + 2);
-        on = 0;
+        t->osc_n_ = 0;
         st = c == 27 ? 1 : 0;
-      } else if (on < 79) osc[on++] = c;
-    } else st = 0; /* charset designation: ignore */
+      } else if (t->osc_n_ < (int)sizeof t->osc_ - 1) osc[t->osc_n_++] = c;
+    } else if (st == 4 || st == 5) { /* G0 / G1 designation: '0' is DEC line drawing */
+      if (st == 4) t->g0acs_ = c == '0';
+      else t->g1acs_ = c == '0';
+      st = 0;
+    } else if (st == 6) { /* inside DCS/APC: wait for ESC \ */
+      if (c == 27) st = 8;
+    } else if (st == 8) st = c == '\\' ? 0 : 6;
+    else st = 0;
   }
 }
 
@@ -335,8 +437,15 @@ static void write_rc(void) {
 /* 1 while a command (not just the idle shell) runs in the terminal: a scan or
  * an install must keep the phone awake after the screen turns off. Looks for
  * any process in the terminal's session that is not one of the shells. */
+static int sess_busy(const sess_t *s);
 int term_busy(void) {
-  if (pid <= 0) return 0;
+  for (int i = 0; i < ntab; i++) if (sess_busy(tabs[i])) return 1;
+  return 0;
+}
+
+static int sess_busy(const sess_t *s) {
+  int pid_ = s->pid_;
+  if (pid_ <= 0) return 0;
   DIR *d = opendir("/proc");
   struct dirent *e;
   int busy = 0;
@@ -352,13 +461,13 @@ int term_busy(void) {
     char *l = strchr(b, '('), *r = strrchr(b, ')');
     if (!l || !r) continue;
     *r = 0;
-    char st;
+    char st_;
     int ppid, pgrp, sid;
-    if (sscanf(r + 1, " %c %d %d %d", &st, &ppid, &pgrp, &sid) != 4 || sid != pid || atoi(e->d_name) == pid) continue;
+    if (sscanf(r + 1, " %c %d %d %d", &st_, &ppid, &pgrp, &sid) != 4 || sid != pid_ || atoi(e->d_name) == pid_) continue;
     static const char *idle[] = {"sh", "-sh", "bash", "ash", "busybox", "chroot", "su", "login", 0};
     int shell = 0;
     for (int i = 0; idle[i]; i++) if (!strcmp(l + 1, idle[i])) shell = 1;
-    if (!shell && st != 'Z') busy = 1;
+    if (!shell && st_ != 'Z') busy = 1;
   }
   if (d) closedir(d);
   return busy;
@@ -371,29 +480,66 @@ void term_run(const char *cmd, int run) {
   app_push(&APP_TERM);
 }
 
+/* a new tab with a fresh shell; 0 when all NTAB are open or memory is short (~0.9 MB each) */
+static sess_t *tab_new(void) {
+  if (ntab >= NTAB) return 0;
+  sess_t *s = calloc(1, sizeof *s);
+  if (!s) return 0;
+  tabs[ntab] = s;
+  cur = ntab++;
+  t = s;
+  scr = pri;
+  cfg = cbg = 256;
+  cursor_on = 1;
+  mfd = pid = -1;
+  snprintf(title, sizeof title, "Terminal");
+  cw = text_width(F_MONO, FPX, "M");
+  lh = (int)(FPX * 1.32f);
+  cols = (U.fb.w - 8) / cw;
+  if (cols > COLS_MAX) cols = COLS_MAX;
+  for (int y = 0; y < ROWS_MAX; y++) { clear_line(pri[y], 0, COLS_MAX); clear_line(alt[y], 0, COLS_MAX); }
+  rows = 24;
+  bot = rows - 1;
+  write_rc();
+  spawn();
+  const char *motd = in_kali
+      ? "\033[38;5;208m AL-AM-AMINE\033[0m \033[38;5;141m\xc2\xb7 Kali Linux\033[0m  \033[38;5;245mroot \xc2\xb7 apt \xc2\xb7 kali setup\033[0m\r\n"
+      : "\033[38;5;208m AL-AM-AMINE\033[0m \033[38;5;141mterminal\033[0m  \033[38;5;245mkali \xc2\xb7 alpine\033[0m\r\n";
+  feed((const unsigned char *)motd, strlen(motd));
+  dirty = 1;
+  return s;
+}
+
+static void tab_select(int i) {
+  if (i < 0 || i >= ntab) return;
+  cur = i;
+  t = tabs[i];
+  dirty = 1;
+}
+
+/* closes a tab: its shell and everything it started get SIGHUP, as when a terminal closes */
+static void tab_close(int i) {
+  if (i < 0 || i >= ntab) return;
+  sess_t *s = tabs[i];
+  if (s->mfd_ >= 0) { ui_watch_fd(s->mfd_, 0); close(s->mfd_); }
+  if (s->pid_ > 0) { kill(-s->pid_, SIGHUP); kill(s->pid_, SIGHUP); waitpid(s->pid_, 0, WNOHANG); }
+  free(s);
+  memmove(&tabs[i], &tabs[i + 1], sizeof tabs[0] * (ntab - i - 1));
+  ntab--;
+  if (!ntab) { t = 0; tab_new(); return; }
+  tab_select(cur > i ? cur - 1 : cur >= ntab ? ntab - 1 : cur);
+}
+
 static void term_enter(void) {
   if (!pal[15]) init_palette();
   U.kb_raw = 1;
   U.focus = ui_id("term", 0);
   U.kb_nev = 0;
-  int fresh = pid <= 0;
-  if (fresh) {
-    cw = text_width(F_MONO, FPX, "M");
-    lh = (int)(FPX * 1.32f);
-    cols = (U.fb.w - 8) / cw;
-    if (cols > COLS_MAX) cols = COLS_MAX;
-    for (int y = 0; y < ROWS_MAX; y++) { clear_line(pri[y], 0, COLS_MAX); clear_line(alt[y], 0, COLS_MAX); }
-    cx = cy = 0;
-    rows = 24;
-    top = 0;
-    bot = rows - 1;
-    write_rc();
-    spawn();
-    const char *motd = S.term_kali && access("/data/alm/kali.where", F_OK) == 0
-        ? "\033[38;5;208m AL-AM-AMINE\033[0m \033[38;5;141m\xc2\xb7 Kali Linux\033[0m  \033[38;5;245mroot \xc2\xb7 apt \xc2\xb7 kali setup\033[0m\r\n"
-        : "\033[38;5;208m AL-AM-AMINE\033[0m \033[38;5;141mterminal\033[0m  \033[38;5;245mkali \xc2\xb7 alpine\033[0m\r\n";
-    feed((const unsigned char *)motd, strlen(motd));
-  }
+  int fresh = 0;
+  if (!ntab) { tab_new(); fresh = 1; }
+  else t = tabs[cur];
+  /* a command from another app never lands in the middle of a running scan: it gets its own tab */
+  if (pending_set && pending[0] && sess_busy(t) && tab_new()) fresh = 1;
   if (pending_set) {
     char b[360];
     pending_set = 0;
@@ -422,26 +568,60 @@ static void send(const char *s, int n) {
   view_back = 0;
 }
 
-/* extra keys above the on-screen keyboard */
+/* a key as the program expects it: cursor keys follow DECCKM (vim, less, htop switch it on) */
+static void send_key(const char *name) {
+  static const struct { const char *n, *norm, *app; } K[] = {
+    {"up", "\033[A", "\033OA"}, {"down", "\033[B", "\033OB"}, {"right", "\033[C", "\033OC"}, {"left", "\033[D", "\033OD"},
+    {"home", "\033[H", "\033OH"}, {"end", "\033[F", "\033OF"},
+    {"pgup", "\033[5~", 0}, {"pgdn", "\033[6~", 0}, {"ins", "\033[2~", 0}, {"del", "\033[3~", 0},
+    {"F1", "\033OP", 0}, {"F2", "\033OQ", 0}, {"F3", "\033OR", 0}, {"F4", "\033OS", 0},
+    {"F5", "\033[15~", 0}, {"F6", "\033[17~", 0}, {"F7", "\033[18~", 0}, {"F8", "\033[19~", 0},
+    {"F9", "\033[20~", 0}, {"F10", "\033[21~", 0}, {"F11", "\033[23~", 0}, {"F12", "\033[24~", 0},
+  };
+  for (unsigned i = 0; i < sizeof K / sizeof K[0]; i++)
+    if (!strcmp(K[i].n, name)) {
+      const char *q = t->appcur_ && K[i].app ? K[i].app : K[i].norm;
+      if (alt_key) { send("\033", 1); alt_key = 0; }
+      send(q, strlen(q));
+      return;
+    }
+}
+
+/* extra keys above the on-screen keyboard, two pages ("more" flips them) */
 static void extra_keys(int y) {
-  static const char *lab[] = {"esc", "tab", "ctrl", "<", "^", "v", ">", "|", "/", "-", "~"};
-  int n = 11, w = U.fb.w / n;
+  static const char *lab[2][11] = {
+    {"esc", "tab", "ctrl", "alt", "\xe2\x86\x90", "\xe2\x86\x91", "\xe2\x86\x93", "\xe2\x86\x92", "|", "~", "\xe2\x80\xa6"},
+    {"home", "end", "pgup", "pgdn", "del", "F1", "F2", "F3", "F5", "F10", "\xe2\x80\xa6"},
+  };
+  static const char *act[2][11] = {
+    {"\033", "\t", 0, 0, "@left", "@up", "@down", "@right", "|", "~", 0},
+    {"@home", "@end", "@pgup", "@pgdn", "@del", "@F1", "@F2", "@F3", "@F5", "@F10", 0},
+  };
+  int n = 11, w = U.fb.w / n, pg = xk_page;
   rect(&U.fb, 0, y, U.fb.w, 48, rgb(14, 13, 22));
   for (int i = 0; i < n; i++) {
     rect_t r = {i * w, y, i == n - 1 ? U.fb.w - i * w : w, 48};
-    unsigned id = ui_id("xk", i);
+    unsigned id = ui_id("xk", pg * 16 + i);
     int inside = ui_hit(r), clicked = 0;
     if (U.pressed && inside) U.active = id;
     int held = U.active == id && U.down;
     if (U.released && U.active == id) { clicked = inside; U.active = 0; }
-    int on = held || (i == 2 && ctrl);
-    rrect(&U.fb, r.x + 2, r.y + 5, r.w - 4, r.h - 10, 7, on ? (i == 2 ? C_ACC2 : rgb(60, 72, 94)) : rgb(28, 34, 45), 255);
-    int tw = text_width(F_UI, 19, lab[i]);
-    text(&U.fb, F_UI, 19, r.x + (r.w - tw) / 2, r.y + 13, lab[i], i == 2 && ctrl ? C_ACC : rgb(210, 206, 228), 255);
+    int latched = pg == 0 && ((i == 2 && ctrl) || (i == 3 && alt_key));
+    int on = held || latched || (i == n - 1 && pg == 1);
+    rrect(&U.fb, r.x + 2, r.y + 5, r.w - 4, r.h - 10, 7, on ? (latched ? C_ACC2 : rgb(60, 72, 94)) : rgb(28, 34, 45), 255);
+    int fs = strlen(lab[pg][i]) > 3 ? 15 : 19;
+    int tw = text_width(F_UI, fs, lab[pg][i]);
+    text(&U.fb, F_UI, fs, r.x + (r.w - tw) / 2, r.y + (48 - fs) / 2 - 1, lab[pg][i], latched ? C_ACC : rgb(210, 206, 228), 255);
     if (!clicked) continue;
-    static const char *seq[] = {"\033", "\t", 0, "\033[D", "\033[A", "\033[B", "\033[C", "|", "/", "-", "~"};
-    if (i == 2) ctrl = !ctrl;
-    else send(seq[i], strlen(seq[i]));
+    const char *a = act[pg][i];
+    if (i == n - 1) xk_page = !xk_page;
+    else if (pg == 0 && i == 2) ctrl = !ctrl;
+    else if (pg == 0 && i == 3) alt_key = !alt_key;
+    else if (a[0] == '@') send_key(a + 1);
+    else {
+      if (alt_key) { send("\033", 1); alt_key = 0; }
+      send(a, strlen(a));
+    }
   }
 }
 
@@ -482,7 +662,7 @@ static int box_glyph(uint32_t ch, int x, int y, uint32_t col) {
 }
 
 /* quick commands: long Kali command lines in one tap (small screen, small keyboard) */
-static const struct { const char *title, *sub, *cmd; int run; } QC[] = {
+static const struct { const char *name, *sub, *cmd; int run; } QC[] = {
     {"My addresses", "interfaces, IP, route", "ip -br addr; ip route\n", 1},
     {"Who is on my network", "nmap ping sweep of the local /24", "nmap -sn $(ip -4 route | awk '/src/{print $1; exit}')\n", 1},
     {"Scan a host", "top 100 ports + versions", "nmap -F -sV ", 0},
@@ -506,12 +686,12 @@ static void quick_sheet(void) {
   if (a < 0.01f) return;
   clip_reset(&U.fb);
   rect_a(&U.fb, 0, 40, U.fb.w, U.fb.h - 40, rgb(0, 0, 0), (int)(a * 150));
-  int top = 96 + (int)((1 - ease_out(a)) * (U.fb.h - 96));
-  rrect(&U.fb, 0, top, U.fb.w, U.fb.h - top + 20, 20, rgb(18, 22, 30), 255);
-  hgrad3(&U.fb, 20, top, U.fb.w - 40, 1, C_ACC, C_PURP, C_BLUE, 200);
-  text(&U.fb, F_UI, 24, 18, top + 14, "Quick commands", C_TEXT, 255);
-  if (ui_button(ui_id("qc-x", 0), (rect_t){U.fb.w - 96, top + 6, 86, 42}, "Close", B_GHOST)) qc_open = 0;
-  rect_t view = {0, top + 56, U.fb.w, U.fb.h - top - 56};
+  int sy = 96 + (int)((1 - ease_out(a)) * (U.fb.h - 96));
+  rrect(&U.fb, 0, sy, U.fb.w, U.fb.h - sy + 20, 20, rgb(18, 22, 30), 255);
+  hgrad3(&U.fb, 20, sy, U.fb.w - 40, 1, C_ACC, C_PURP, C_BLUE, 200);
+  text(&U.fb, F_UI, 24, 18, sy + 14, "Quick commands", C_TEXT, 255);
+  if (ui_button(ui_id("qc-x", 0), (rect_t){U.fb.w - 96, sy + 6, 86, 42}, "Close", B_GHOST)) qc_open = 0;
+  rect_t view = {0, sy + 56, U.fb.w, U.fb.h - sy - 56};
   clip(&U.fb, view.x, view.y, view.w, view.h);
   int off = ui_scroll(ui_id("qc-s", 0), view, n * 62 + 16);
   for (int i = 0; i < n; i++) {
@@ -524,7 +704,7 @@ static void quick_sheet(void) {
     int held = U.active == id && U.down && ui_hit(r) && !U.moved;
     if (U.released && U.active == id) { clicked = ui_hit(r) && !U.moved; U.active = 0; }
     rrect(&U.fb, r.x, r.y, r.w, r.h, 12, held ? rgb(42, 52, 68) : rgb(28, 34, 45), 255);
-    text(&U.fb, F_UI, 20, r.x + 14, r.y + 8, QC[i].title, C_TEXT, 255);
+    text(&U.fb, F_UI, 20, r.x + 14, r.y + 8, QC[i].name, C_TEXT, 255);
     text(&U.fb, F_UI, 16, r.x + 14, r.y + 33, QC[i].sub, C_MUTED, 255);
     text(&U.fb, F_MONO, 13, r.x + r.w - 26, r.y + 20, QC[i].run == 1 ? ">" : "_", QC[i].run == 1 ? C_ACC : C_MUTED, 255);
     if (clicked) {
@@ -563,23 +743,56 @@ static void term_draw(void) {
   if (ui_button(ui_id("t-back", 0), (rect_t){2, 42, 50, 42}, "\xe2\x80\xb9", B_GHOST)) { app_pop(); return; }
   char tt[48];
   snprintf(tt, sizeof tt, "%s", title);
-  while (text_width(F_UI, 20, tt) > U.fb.w - 54 - 186 && strlen(tt) > 4) { tt[strlen(tt) - 4] = 0; strcat(tt, "..."); }
+  while (text_width(F_UI, 20, tt) > U.fb.w - 54 - 234 && strlen(tt) > 4) { tt[strlen(tt) - 4] = 0; strcat(tt, "..."); }
   text(&U.fb, F_UI, 20, 54, 53, tt, C_TEXT, 255);
   int kbon = U.focus == ui_id("term", 0);
+  if (ui_button(ui_id("t-new", 0), (rect_t){U.fb.w - 230, 44, 44, 38}, "+", B_NORMAL)) {
+    if (!tab_new()) ui_toast(ntab >= NTAB ? "6 tabs at most" : "Not enough memory for another tab");
+  }
   if (ui_button(ui_id("t-qc", 0), (rect_t){U.fb.w - 182, 44, 86, 38}, "Tools", B_NORMAL)) { qc_open = 1; U.focus = 0; }
   if (ui_button(ui_id("t-kb", kbon), (rect_t){U.fb.w - 92, 44, 86, 38}, kbon ? "Hide" : "Type", B_GHOST))
     U.focus = kbon ? 0 : ui_id("term", 0);
   hgrad3(&U.fb, 0, 83, U.fb.w, 1, C_ACC, C_PURP, C_BLUE, 200);
   ui_rtl(0); /* the terminal body: English, left-to-right */
 
+  /* tab strip, once there is more than one: tap to switch, x closes the current one */
+  int strip = ntab > 1 ? 38 : 0;
+  if (strip) {
+    rect(&U.fb, 0, 84, U.fb.w, strip, rgb(10, 12, 17));
+    int pw = (U.fb.w - 8) / ntab;
+    if (pw > 160) pw = 160;
+    for (int i = 0; i < ntab; i++) {
+      rect_t r = {4 + i * pw, 88, pw - 4, strip - 8};
+      unsigned id = ui_id("t-tab", i);
+      int clicked = 0;
+      if (U.pressed && ui_hit(r) && !U.active) U.active = id;
+      if (U.released && U.active == id) { clicked = ui_hit(r) && !U.moved; U.active = 0; }
+      int on = i == cur, busy = tabs[i]->pid_ > 0 && i != cur && sess_busy(tabs[i]);
+      rrect(&U.fb, r.x, r.y, r.w, r.h, 9, on ? rgb(36, 46, 64) : rgb(22, 26, 35), 255);
+      if (on) rect(&U.fb, r.x + 8, r.y + r.h - 2, r.w - 16, 2, C_ACC);
+      char lb[40];
+      snprintf(lb, sizeof lb, "%d %s", i + 1, tabs[i]->title_);
+      int room = r.w - 14 - (on ? 26 : 0) - (busy ? 12 : 0);
+      while (text_width(F_UI, 15, lb) > room && strlen(lb) > 3) lb[strlen(lb) - 1] = 0;
+      text(&U.fb, F_UI, 15, r.x + 8, r.y + 7, lb, on ? C_TEXT : C_MUTED, 255);
+      if (busy) circle(&U.fb, r.x + r.w - 10, r.y + r.h / 2, 3, C_GOOD, 255); /* a command runs there */
+      if (on) text(&U.fb, F_UI, 17, r.x + r.w - 20, r.y + 5, "\xc3\x97", C_MUTED, 255);
+      if (clicked) {
+        if (on && U.px - U.fb.ox > r.x + r.w - 30) { tab_close(i); break; }
+        tab_select(i);
+      }
+    }
+  }
+
   /* keys typed on the on-screen keyboard */
   if (U.kb_nev) {
     for (int i = 0; i < U.kb_nev; i++) {
       char c = U.kb_ev[i];
-      if (ctrl && ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == ' ' || c == '[' || c == '\\')) {
-        c = c == ' ' ? 0 : c == '[' ? 27 : c == '\\' ? 28 : (c & 31);
+      if (ctrl && ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == ' ' || c == '[' || c == '\\' || c == ']' || c == '_' || c == '?')) {
+        c = c == ' ' ? 0 : c == '?' ? 127 : (c & 31);
         ctrl = 0;
       }
+      if (alt_key && (unsigned char)c < 0x80) { send("\033", 1); alt_key = 0; } /* Meta: ESC prefix */
       send(&c, 1);
     }
     U.kb_nev = 0;
@@ -590,27 +803,31 @@ static void term_draw(void) {
     }
   }
 
-  /* pump the pty */
-  if (mfd >= 0) {
+  /* pump every tab's pty: a scan in a background tab keeps running and its output is kept */
+  for (int i = 0; i < ntab; i++) {
+    t = tabs[i];
+    if (mfd < 0) continue;
     unsigned char buf[4096];
     int got, total = 0;
     while (total < 64 * 1024 && (got = read(mfd, buf, sizeof buf)) > 0) { feed(buf, got); total += got; }
     if (total && sendq_n) { write(mfd, sendq, sendq_n); sendq_n = 0; } /* the shell has spoken: it is ready */
-    if (got == 0 || (got < 0 && errno != EAGAIN && errno != EINTR)) { /* shell exited: respawn */
+    if (got == 0 || (got < 0 && errno != EAGAIN && errno != EINTR)) { /* the shell exited */
       ui_watch_fd(mfd, 0);
       close(mfd);
       mfd = -1;
       waitpid(pid, 0, WNOHANG);
       pid = -1;
+      if (ntab > 1) { tab_close(i); i--; continue; } /* "exit" closes the tab, as in any terminal */
       const char *m = "\r\n\033[38;5;208m[session ended - restarting]\033[0m\r\n";
       feed((const unsigned char *)m, strlen(m));
       spawn();
     }
     if (total) view_back = 0;
   }
+  t = tabs[cur];
   /* lay out for the keyboard's final height: resizing the pty on every frame of
    * the slide made the shell redraw (letters vanishing and coming back) */
-  int area_top = 86, kbh = ui_kb_target(), xk = kbh > 0 ? 48 : 0;
+  int area_top = 86 + strip, kbh = ui_kb_target(), xk = kbh > 0 ? 48 : 0;
   int area_h = U.fb.h - area_top - kbh - xk;
   set_size(area_h / lh);
   rect_t view = {0, area_top, U.fb.w, area_h};
@@ -621,6 +838,11 @@ static void term_draw(void) {
     if (view_back < 0) view_back = 0;
     if (view_back > sb_n) view_back = sb_n;
     U.key = K_NONE;
+  }
+  /* a sideways swipe over the text moves to the next or previous tab */
+  if (U.released && U.moved && ntab > 1 && ui_hit(view)) {
+    int dx = U.px - U.sx, dy = U.py - U.sy;
+    if (abs(dx) > 90 && abs(dx) > 2 * abs(dy)) tab_select((cur + (dx < 0 ? 1 : ntab - 1)) % ntab);
   }
   /* tap on the text area raises the keyboard */
   if (U.released && ui_hit(view) && !U.moved && U.focus != ui_id("term", 0)) U.focus = ui_id("term", 0);
@@ -658,7 +880,9 @@ static void term_draw(void) {
       if (c.ch == ' ' || !c.ch) continue;
       int rev = c.at & A_REV;
       uint16_t fgi = rev ? (c.bg == 256 ? 0 : c.bg) : c.fg;
+      if (c.at & A_HID) continue;
       uint32_t col = fgi == 256 ? C_TEXT : pal[(c.at & A_BOLD) && fgi < 8 ? fgi + 8 : fgi];
+      if (c.at & A_DIM) col = mix(col, rgb(6, 6, 10), 110);
       if (c.ch == 0x327F) c.ch = '@';             /* Kali prompt sign, missing from the font */
       else if (c.ch > 0xFFFF) c.ch = '*';          /* emoji etc. */
       if (box_glyph(c.ch, 4 + x * cw, y, col)) continue;
@@ -671,6 +895,7 @@ static void term_draw(void) {
       u[n] = 0;
       text(&U.fb, F_MONO, FPX, 4 + x * cw, y + 1, u, col, 255);
       if (c.at & A_UL) rect(&U.fb, 4 + x * cw, y + lh - 2, cw, 1, col);
+      if (c.at & A_STRIKE) rect(&U.fb, 4 + x * cw, y + lh / 2, cw, 1, col);
     }
   }
   /* block cursor with a soft blink */
