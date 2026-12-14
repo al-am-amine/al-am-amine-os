@@ -11,6 +11,7 @@
 #include "hid.h"
 #include <unistd.h>
 #include "lock.h"
+#include "haptics.h"
 #include "settings.h"
 #include "sd.h"
 #include "guard.h"
@@ -161,6 +162,11 @@ static void set_draw(void) {
     dirty = 1;
   }
   y += ROW_H + 54;
+  if (hap_present()) {
+    title(&y, "Feedback");
+    if (toggle_row(ui_id("hap", 0), y, IC_PHONE, C_PURP, "Vibrate on touch", &S.haptic, 0)) { if (S.haptic) hap(HAP_TOGGLE); dirty = 1; }
+    y += ROW_H + 10;
+  }
   title(&y, "Screen off after");
   static const char *tl[] = {"30s", "1m", "2m", "5m", "10m"};
   static const int tv[] = {30, 60, 120, 300, 600};

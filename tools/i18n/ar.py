@@ -187,7 +187,7 @@ T = {
 # ---- Settings
 "Language": "اللغة",
 "The whole interface, right to left in Arabic. The terminal stays in English.": "الواجهة كاملة، من اليمين إلى اليسار بالعربية. تبقى الطرفية بالإنجليزية.",
-"Display": "الشاشة", "30s": "30 ث", "1m": "1 د", "2m": "2 د", "5m": "5 د", "10m": "10 د", "30m": "30 د", "Brightness": "السطوع", "Screen off after": "إطفاء الشاشة بعد", "Screen lock": "قفل الشاشة",
+"Display": "الشاشة", "Feedback": "الاهتزاز", "Vibrate on touch": "اهتزاز عند اللمس", "30s": "30 ث", "1m": "1 د", "2m": "2 د", "5m": "5 د", "10m": "10 د", "30m": "30 د", "Brightness": "السطوع", "Screen off after": "إطفاء الشاشة بعد", "Screen lock": "قفل الشاشة",
 "Pattern": "نمط", "Knock": "طرق", "Change lock": "تغيير القفل", "Set lock": "تعيين قفل", "Lock now": "اقفل الآن",
 "Lock after screen off": "القفل بعد إطفاء الشاشة", "Now": "فورًا", "Intruder trap": "فخ المتطفلين",
 "Trap intruders": "إيقاع المتطفلين", "After wrong codes": "بعد الرموز الخاطئة", "%d  (%d to send)": "%d  (%d بانتظار الإرسال)",

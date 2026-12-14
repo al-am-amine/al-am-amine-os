@@ -9,6 +9,7 @@
  * Failed attempts are persisted (lock.fail) and cost an exponential wait,
  * so rebooting does not reset the counter. */
 #include "lock.h"
+#include "haptics.h"
 #include "rand.h"
 #include "sd.h"
 
@@ -229,6 +230,7 @@ void lock_request_change(int type) {
 
 static void shake(const char *m) {
   snprintf(msg, sizeof msg, "%s", m);
+  hap(HAP_ERROR);
   shake_t0 = U.t;
   shake_t0_set = 1;
   crypto_wipe(code, sizeof code);
@@ -306,6 +308,7 @@ static void submit(int kres) {
     if (kres < 0) return; /* still in the brute-force wait */
     if (kres) {
       fails_set(0);
+      hap(HAP_CONFIRM);
       crypto_wipe(code, sizeof code);
       if (mode == L_OLD) { mode = L_NEW1; npat = 0; msg[0] = 0; return; }
       leaving = 1; /* slide away */
@@ -365,14 +368,20 @@ static void paint_bg(void) {
   logo_draw(&bg, bg.w / 2, bg.h - 34, 18, 1, 0.7f);
 }
 
+static unsigned key_lp;     /* set to the id of a key held long enough this frame */
+static uint64_t keyhold_t0;
+static int keyhold_done;
 static int key(int i, int cx, int cy, const char *label, const char *sub) {
   int r = 38;
   rect_t hit = {cx - r - 6, cy - r - 4, 2 * r + 12, 2 * r + 8};
   unsigned id = ui_id("lock-key", i);
-  int inside = ui_hit(hit), clicked = 0;
-  if (U.pressed && inside) U.active = id;
+  int inside = ui_hit(hit), clicked = 0, lpkey = i == 10; /* only delete acts on a long hold */
+  if (U.pressed && inside) { U.active = id; keyhold_t0 = U.t; keyhold_done = 0; }
   int held = U.active == id && U.down;
-  if (U.released && U.active == id) { clicked = inside; U.active = 0; }
+  if (lpkey && held && inside && !keyhold_done && U.t - keyhold_t0 >= 500) { keyhold_done = 1; key_lp = id; hap(HAP_LONG); }
+  if (lpkey && held && !keyhold_done) U.animating = 1;
+  if (U.released && U.active == id) { clicked = inside && !(lpkey && keyhold_done); U.active = 0; }
+  if (clicked) hap(HAP_TICK);
   float hv = ui_anim(id, held ? 1 : 0, held ? 50 : 8);
   circle(&U.fb, cx, cy, r, mix(rgb(255, 255, 255), C_ACC, (int)(hv * 255)), 16 + (int)(hv * 120));
   circle(&U.fb, cx, cy, r - 1, C_BG, 120 - (int)(hv * 60));
@@ -466,21 +475,12 @@ static uint64_t batt_t;
 static float pat_t[9];     /* when each dot was taken (ms), for its pop */
 static float pfx, pfy;     /* finger at the previous frame */
 
-static void buzz(int ms) { /* a short tick on each dot, if the phone has a vibrator */
-  int f = open("/sys/class/timed_output/vibrator/enable", O_WRONLY);
-  if (f < 0) return;
-  char b[8];
-  int n = snprintf(b, sizeof b, "%d", ms);
-  if (write(f, b, n) < 0) {}
-  close(f);
-}
-
 static void pat_take(int k) {
   for (int q = 0; q < npat; q++) if (pat[q] == k) return;
   if (npat >= 9) return;
   pat[npat++] = k;
   pat_t[k] = (float)U.t;
-  buzz(12);
+  hap(HAP_TICK);
 }
 
 /* every dot the finger crossed since the last frame, in path order: a quick
@@ -768,6 +768,7 @@ void lock_draw(void) {
     n = strlen(code);
     if (key(0, cx0 + dx, cy0 + 3 * dy, "0", 0) && can && n < 16) { code[n] = '0'; code[n + 1] = 0; }
     if (key(10, cx0, cy0 + 3 * dy, "<", 0) && n && !busy) code[n - 1] = 0;
+    if (key_lp == ui_id("lock-key", 10) && !busy) { code[0] = 0; key_lp = 0; } /* hold delete clears all */
     if (key(11, cx0 + 2 * dx, cy0 + 3 * dy, "OK", 0) && can && strlen(code)) busy = 1;
   }
   ui_rtl(rtl);

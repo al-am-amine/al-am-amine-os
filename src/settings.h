@@ -16,6 +16,7 @@ typedef struct {
   int guard_tries;  /* 3, 5 or 10 */
   int usb_lock;     /* no adb while the screen is locked */
   int motion_lock;  /* lock when the phone falls or is snatched (accelerometer) */
+  int haptic;       /* vibrate on touches, switches, errors (0/1) */
   int lang;         /* interface language: 0 English, 1 Arabic (right-to-left) */
   char ap_ssid[33], ap_psk[64];
   char alert_to[200]; /* where intrusion alerts go: ntfy/webhook URL, or tg:<bot token>:<chat id> */

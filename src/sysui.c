@@ -16,6 +16,7 @@
 #include "guard.h"
 #include "icons.h"
 #include "lock.h"
+#include "haptics.h"
 #include "logo.h"
 #include "settings.h"
 #include "sysui.h"
@@ -23,7 +24,8 @@
 enum { O_NONE, O_POWER, O_PANEL };
 static int overlay, closing, acting;
 static float oa;            /* overlay animation 0..1 */
-static uint64_t hud_t, act_t;
+static uint64_t hud_t, act_t, vhud_t;
+static int vhud_pct, vhud_mute;
 static const char *act_msg;
 static int act_kind;        /* 1 power off, 2 restart, 3 rescue */
 
@@ -216,10 +218,27 @@ void sysui_frame(int unlocked) {
     else if (unlocked && !decoy_active()) open_overlay(O_PANEL);
     U.key = K_NONE;
   } else if ((k == K_VOLUP || k == K_VOLDN) && overlay == O_NONE) {
-    int v = S.brightness + (k == K_VOLUP ? 18 : -18);
-    S.brightness = v < 8 ? 8 : v > 255 ? 255 : v;
+    int moved = audio_vol_step(k == K_VOLUP);
+    hap(moved ? HAP_TICK : HAP_BOUND); /* a tick per notch, a firmer bump at the end */
+    vhud_pct = audio_vol_pct();
+    vhud_mute = audio_vol_muted();
+    vhud_t = U.t; hud_t = 0;
+    U.key = K_NONE;
+  } else if (k == K_MUTE && overlay == O_NONE) {
+    vhud_mute = audio_vol_mute_toggle();
+    vhud_pct = audio_vol_pct();
+    vhud_t = U.t; hud_t = 0;
+    hap(HAP_TOGGLE);
+    U.key = K_NONE;
+  } else if (k == K_BRIGHT && overlay == O_NONE) {
+    /* Power + Vol+ cycles the backlight through three levels */
+    static const int lv[3] = {40, 128, 230};
+    int cur = 0;
+    for (int i = 0; i < 3; i++) if (S.brightness >= lv[i]) cur = i;
+    S.brightness = lv[(cur + 1) % 3];
     fb_backlight(S.brightness);
-    hud_t = U.t;
+    hap(HAP_TICK);
+    hud_t = U.t; vhud_t = 0;
     U.key = K_NONE;
   } else if (k == K_BACK && overlay != O_NONE) { close_overlay(); U.key = K_NONE; }
   else if (k == K_HOME && overlay != O_NONE) { close_overlay(); }
@@ -235,6 +254,20 @@ void sysui_frame(int unlocked) {
     rrect(&U.fb, x + 56, y + 25, fw > 6 ? fw : 6, 6, 3, C_ACC, (int)(a * 255));
     U.animating = 1;
   } else if (hud_t) { hud_t = 0; settings_save(); }
+
+  /* volume HUD: same shape as brightness, a music glyph and the level */
+  if (vhud_t && U.t - vhud_t < 1600) {
+    float a = U.t - vhud_t < 1300 ? 1 : (1600 - (U.t - vhud_t)) / 300.0f;
+    int w = 260, x = (U.fb.w - w) / 2, y = U.fb.h - 140;
+    rrect(&U.fb, x, y, w, 56, 28, rgb(24, 22, 36), (int)(a * 240));
+    uint32_t ic = vhud_mute ? C_MUTED : C_ACC;
+    icon_draw(&U.fb, IC_MUSIC, x + 30, y + 28, 22, ic, (int)(a * 255));
+    if (vhud_mute) rect_a(&U.fb, x + 18, y + 27, 24, 2, C_BAD, (int)(a * 255)); /* a slash = muted */
+    int tw = w - 90, fw = vhud_mute ? 0 : vhud_pct * tw / 100;
+    rrect(&U.fb, x + 56, y + 25, tw, 6, 3, C_CARD2, (int)(a * 255));
+    if (fw > 0) rrect(&U.fb, x + 56, y + 25, fw > 6 ? fw : 6, 6, 3, ic, (int)(a * 255));
+    U.animating = 1;
+  } else if (vhud_t) { vhud_t = 0; audio_vol_save(); }
 
   /* overlays */
   oa = ui_anim(ui_id("sysui", 0), overlay != O_NONE && !closing ? 1 : 0, 12);

@@ -1,4 +1,5 @@
 #include "ui.h"
+#include "haptics.h"
 #include "i18n.h"
 #include "unidb.h"
 #include "icons.h"
@@ -130,13 +131,14 @@ void ui_hold_awake(int on) {
 /* Power: a short press toggles the screen, holding it opens the power menu.
  * Power + Volume down takes a screenshot. Volume keys repeat while held. */
 static uint64_t pwr_t;
-static int pwr_held, pwr_long, vdn_held;
+static int pwr_held, pwr_long, vdn_held, vup_held;
 
 static void key_event(int code, int value) {
   if (code == KEY_POWER) {
     if (value == 1) {
       if (!U.screen_on) { ui_screen(1); pwr_held = 0; return; } /* waking never opens the menu */
-      if (vdn_held) { U.key = K_SHOT; pwr_held = 0; return; }
+      if (vdn_held) { U.key = K_SHOT; pwr_held = 0; return; }   /* Power + Vol- : screenshot */
+      if (vup_held) { U.key = K_BRIGHT; pwr_held = 0; return; } /* Power + Vol+ : brightness */
       pwr_held = 1; pwr_long = 0; pwr_t = now_ms();
     } else if (value == 0) {
       if (pwr_held && !pwr_long) ui_screen(0);
@@ -145,7 +147,13 @@ static void key_event(int code, int value) {
     return;
   }
   if (code == KEY_VOLUMEDOWN) vdn_held = value != 0;
+  if (code == KEY_VOLUMEUP) vup_held = value != 0;
+  /* the two volume keys together: mute (fires once, on the second key down) */
+  if (code == KEY_VOLUMEDOWN && value == 1 && vup_held) { U.key = K_MUTE; return; }
+  if (code == KEY_VOLUMEUP && value == 1 && vdn_held) { U.key = K_MUTE; return; }
+  /* a volume key while Power is held: a chord, not a volume change */
   if (code == KEY_VOLUMEDOWN && value == 1 && pwr_held) { U.key = K_SHOT; pwr_held = 0; return; }
+  if (code == KEY_VOLUMEUP && value == 1 && pwr_held) { U.key = K_BRIGHT; pwr_held = 0; return; }
   int repeatable = code == KEY_VOLUMEUP || code == KEY_VOLUMEDOWN;
   if (value != 1 && !(value == 2 && repeatable)) return;
   int k = K_NONE;
@@ -360,12 +368,21 @@ float ui_anim_set(unsigned id, float v) {
 }
 
 /* button: press feedback is an animated highlight; click fires on release inside */
-int ui_button(unsigned id, rect_t r, const char *label, int style) {
+/* press timing for the active widget, so a button or tile can tell a long press */
+static struct { unsigned id; uint64_t t0; int done; } hold;
+#define LONGPRESS_MS 500
+
+int ui_button(unsigned id, rect_t r, const char *label, int style) { return ui_button_lp(id, r, label, style, 0); }
+
+int ui_button_lp(unsigned id, rect_t r, const char *label, int style, int *lp) {
   int clicked = 0;
-  if (U.pressed && ui_hit(r) && !over_kb() && !U.active) U.active = id;
+  if (lp) *lp = 0;
+  if (U.pressed && ui_hit(r) && !over_kb() && !U.active) { U.active = id; hold.id = id; hold.t0 = U.t; hold.done = 0; }
   int held = U.active == id && U.down && ui_hit(r) && !U.moved;
+  if (lp && held && hold.id == id && !hold.done && U.t - hold.t0 >= LONGPRESS_MS) { hold.done = 1; *lp = 1; hap(HAP_LONG); }
+  if (lp && held && !hold.done) U.animating = 1; /* keep redrawing so the hold can mature */
   if (U.released && U.active == id) {
-    if (ui_hit(r) && !U.moved) clicked = 1;
+    if (ui_hit(r) && !U.moved && !(hold.id == id && hold.done)) { clicked = 1; hap(HAP_TAP); }
     U.active = 0;
   }
   float hv = ui_anim(id, held ? 1.0f : 0.0f, held ? 40 : 10);
@@ -406,7 +423,7 @@ int ui_toggle(unsigned id, int x, int y, int *v) {
   int flipped = 0;
   if (U.pressed && ui_hit(r) && !over_kb() && !U.active) U.active = id;
   if (U.released && U.active == id) {
-    if (ui_hit(r) && !U.moved) { *v = !*v; flipped = 1; }
+    if (ui_hit(r) && !U.moved) { *v = !*v; flipped = 1; hap(HAP_TOGGLE); }
     U.active = 0;
   }
   float k = ui_anim(id, *v ? 1 : 0, 16);
@@ -434,6 +451,7 @@ int ui_segmented(unsigned id, rect_t r, const char **labels, int n, int cur) {
       U.active = 0;
     }
   }
+  if (sel != cur) hap(HAP_TICK);
   /* No option selected (an EQ moved by hand): the pill is hidden and stays where it
    * was. It used to keep sliding towards the first option unseen, then reappear
    * there and sweep across every option to the one picked. Coming back from no
@@ -486,7 +504,7 @@ int ui_row(unsigned id, rect_t r, int icon, uint32_t icon_tint, const char *titl
     if (U.pressed && ui_hit(r) && !over_kb() && !U.active) U.active = id;
     int held = U.active == id && U.down && ui_hit(r) && !U.moved;
     if (U.released && U.active == id) {
-      if (ui_hit(r) && !U.moved) clicked = 1;
+      if (ui_hit(r) && !U.moved) { clicked = 1; hap(HAP_TAP); }
       U.active = 0;
     }
     hv = ui_anim(id, held ? 1.0f : 0.0f, held ? 40 : 10);
@@ -535,6 +553,7 @@ int ui_tile_logic(unsigned id, rect_t r, float *press) {
     if (ui_hit(r) && !U.moved) clicked = 1;
     U.active = 0;
   }
+  if (clicked) hap(HAP_TAP);
   *press = ui_anim(id, held ? 1.0f : 0.0f, held ? 40 : 9);
   return clicked;
 }
@@ -969,6 +988,7 @@ static int kb_find(int x, int y) {
 
 static void kb_fire(int i) {
   kkey_t *k = &kk[i];
+  hap(k->t == KT_ENTER ? HAP_TAP : HAP_TICK); /* a firmer tap on Enter, a light tick on the rest */
   switch (k->t) {
     case KT_CH:
       kb_put(k->lab);

@@ -135,6 +135,71 @@ static const char *kv(const char *s, const char *k, char *o, int cap) {
 }
 static float kf(const char *s, const char *k) { char v[32]; return (float)atof(kv(s, k, v, sizeof v)); }
 
+/* ---- master volume, driven by the hardware keys from anywhere in the UI ----
+ * The daemon owns the sound; these talk to it directly (its own socket per call)
+ * and keep the Audio page's mirror (C/sent) in step so the two never fight. */
+#define VOL_MIN (-600) /* tenths of dB: -60 dB reads as 0% */
+#define VOL_STEP 20    /* 2 dB per key press */
+static int gv_have, gv_vol, gv_mute, gv_alive;
+
+static void vol_seed(void) {
+  char r[1024];
+  if (cmd("get\n", r, sizeof r) > 0 && !strncmp(r, "playing=", 8)) {
+    gv_vol = (int)lrintf(kf(r, "vol") * 10);
+    gv_mute = (int)kf(r, "mute");
+    gv_alive = 1;
+  } else gv_alive = 0;
+  gv_have = 1;
+}
+
+static void vol_send(const char *line) {
+  char r[16];
+  cmd(line, r, sizeof r);
+  cmd("save\n", r, sizeof r);
+}
+
+int audio_vol_pct(void) {
+  if (!gv_have) vol_seed();
+  int v = gv_vol < VOL_MIN ? VOL_MIN : gv_vol > 0 ? 0 : gv_vol;
+  return (v - VOL_MIN) * 100 / (0 - VOL_MIN);
+}
+int audio_vol_muted(void) { if (!gv_have) vol_seed(); return gv_mute; }
+int audio_vol_alive(void) { if (!gv_have) vol_seed(); return gv_alive; }
+
+/* returns 1 if it moved, 0 if already at the end (for a boundary buzz) */
+int audio_vol_step(int up) {
+  if (!gv_have) vol_seed();
+  int nv = gv_vol + (up ? VOL_STEP : -VOL_STEP);
+  if (nv > 0) nv = 0;
+  if (nv < VOL_MIN) nv = VOL_MIN;
+  int moved = nv != gv_vol;
+  int wasmute = gv_mute;
+  gv_vol = nv;
+  if (gv_mute && up) gv_mute = 0; /* nudging up un-mutes */
+  char line[48], r[16];
+  snprintf(line, sizeof line, "set vol %.1f\n", gv_vol / 10.0);
+  cmd(line, r, sizeof r);                       /* apply now; persist later, on audio_vol_save */
+  if (wasmute && !gv_mute) cmd("set mute 0\n", r, sizeof r);
+  pthread_mutex_lock(&m);
+  C.vol = sent.vol = gv_vol;
+  C.mute = sent.mute = gv_mute;
+  pthread_mutex_unlock(&m);
+  return moved;
+}
+
+void audio_vol_save(void) { char r[16]; cmd("save\n", r, sizeof r); }
+
+int audio_vol_mute_toggle(void) {
+  if (!gv_have) vol_seed();
+  gv_mute = !gv_mute;
+  vol_send(gv_mute ? "set mute 1\n" : "set mute 0\n");
+  pthread_mutex_lock(&m);
+  C.mute = sent.mute = gv_mute;
+  pthread_mutex_unlock(&m);
+  return gv_mute;
+}
+
+
 static void parse(const char *r, int with_ctl) {
   char v[64];
   stat_t s = {.alive = 1};
@@ -173,6 +238,7 @@ static void parse(const char *r, int with_ctl) {
     for (int i = 0; i < NB; i++) { char k[8]; snprintf(k, sizeof k, "eq%d", i); c.eq[i] = (int)lrintf(kf(r, k) * 10); }
     C = sent = c;
     loaded = 1;
+    gv_vol = c.vol; gv_mute = c.mute; gv_alive = 1; gv_have = 1;
   }
   pthread_mutex_unlock(&m);
 }

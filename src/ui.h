@@ -26,7 +26,7 @@ enum { F_UI = 0, F_MONO = 1, F_LIGHT = 2 };
 
 typedef struct { int x, y, w, h; } rect_t;
 
-enum { K_NONE, K_BACK, K_HOME, K_MENU, K_POWER, K_VOLUP, K_VOLDN, K_PWRMENU, K_SHOT };
+enum { K_NONE, K_BACK, K_HOME, K_MENU, K_POWER, K_VOLUP, K_VOLDN, K_PWRMENU, K_SHOT, K_MUTE, K_BRIGHT };
 
 typedef struct {
   fb_t fb;
@@ -79,6 +79,7 @@ float ui_anim_set(unsigned id, float v);                 /* jump to v, no motion
 float ease_out(float t);
 
 int  ui_button(unsigned id, rect_t r, const char *label, int style);
+int  ui_button_lp(unsigned id, rect_t r, const char *label, int style, int *longpressed); /* *lp set once when held ~0.5s */
 enum { B_NORMAL, B_ACCENT, B_GHOST, B_DANGER, B_LIST };
 int  ui_tile(unsigned id, rect_t r, const char *title, const char *sub, uint32_t tint);
 int  ui_scroll(unsigned id, rect_t view, int content_h); /* returns current offset; call before content */

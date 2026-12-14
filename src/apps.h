@@ -37,4 +37,10 @@ extern const app_t APP_VAULT, APP_SETTINGS, APP_TERM, APP_KBD, APP_NET, APP_FILE
 void term_run(const char *cmd, int run); /* open the terminal with a Kali command */
 int  term_busy(void); /* a command is running in the terminal */
 void audio_autostart(void);
+int  audio_vol_pct(void);         /* current master volume, 0..100 */
+int  audio_vol_muted(void);
+int  audio_vol_alive(void);       /* is the sound engine answering */
+int  audio_vol_step(int up);      /* +/- one notch; 0 if already at the end */
+int  audio_vol_mute_toggle(void); /* returns the new muted state */
+void audio_vol_save(void);        /* persist volume/mute (call when idle) */
 void vault_app_lock(void); /* called when the screen turns off */
