@@ -7,6 +7,7 @@ int  lock_sliding(void); /* unlocking animation: apps visible underneath */
 void lock_now(void);    /* lock (screen off, power key, idle) */
 void lock_draw(void);   /* draws + handles input while active */
 int  lock_has_code(void);
+void lock_reset(void);  /* erase the screen code (factory reset) */
 int  lock_trap_sprung(void); /* 1 once after the trap opened the decoy */
 enum { LOCK_PIN, LOCK_PASSWORD, LOCK_PATTERN, LOCK_KNOCK };
 int  lock_type(void);

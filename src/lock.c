@@ -199,6 +199,8 @@ void lock_init(void) {
 int lock_active(void) { return mode != L_OPEN; }
 int lock_sliding(void) { return leaving; }
 
+void lock_reset(void) { unlink(CONF); unlink(FAILF); } /* factory reset: forget the screen code */
+
 void lock_now(void) {
   if (mode != L_OPEN && !leaving) return;
   if (!lock_has_code()) return;

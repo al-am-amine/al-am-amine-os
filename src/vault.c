@@ -268,6 +268,15 @@ void vault_lock(void) {
   V.unlocked = 0;
 }
 
+void vault_reset(void) { /* factory reset: wipe keys in memory and delete the store */
+  vault_lock();
+  char p[160];
+  unlink(V.path);
+  snprintf(p, sizeof p, "%s.bak", V.path); unlink(p);
+  snprintf(p, sizeof p, "%s.fail", V.path); unlink(p);
+  snprintf(p, sizeof p, "%s.tmp", V.path); unlink(p);
+}
+
 int vault_change_master(const char *master) {
   if (!V.unlocked) return -1;
   uint8_t salt[16], old_salt[16], old_key[32];

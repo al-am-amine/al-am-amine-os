@@ -14,6 +14,7 @@
 #include "haptics.h"
 #include "settings.h"
 #include "sd.h"
+#include "vault.h"
 #include "guard.h"
 #include "icons.h"
 
@@ -378,6 +379,30 @@ static void set_draw(void) {
   ui_row(ui_id("dv2", 0), (rect_t){MX, y + ROW_H, CW, ROW_H}, IC_CHIP, C_BLUE, "Kernel", kernel, 0, 1);
   ui_row(ui_id("dv3", 0), (rect_t){MX, y + ROW_H * 2, CW, ROW_H}, IC_CHIP, C_ACC, "Hardware", "SC6820i · 430 MB", 0, 0);
   y += ROW_H * 3 + 30;
+
+  /* ------------------------------------------------------------- Reset */
+  title(&y, "Reset");
+  ui_card((rect_t){MX, y, CW, ROW_H});
+  {
+    static uint64_t fr_t;
+    int sure = fr_t && U.t - fr_t < 4000;
+    if (sure) U.wake_ms = 500;
+    if (ui_row(ui_id("frst", 0), (rect_t){MX, y, CW, ROW_H}, IC_TRASH, C_BAD,
+               sure ? "Tap again to erase everything" : "Factory reset", 0, 1, 0)) {
+      if (!sure) fr_t = U.t;
+      else {
+        fr_t = 0;
+        lock_reset();
+        vault_reset();
+        sd_reset_key();
+        app_home();   /* leave Settings; the lock takes over for the new code */
+        lock_now();
+      }
+    }
+  }
+  y += ROW_H;
+  hint(&y, "Erases the screen code, the vault and the card key, and asks you to set a new code. Saved vault entries and any encrypted card are lost.");
+
   content_h = y - y0;
   if (dirty && !U.down) { settings_save(); dirty = 0; }
 }

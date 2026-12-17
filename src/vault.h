@@ -45,6 +45,7 @@ int  vault_create(const char *master);
 int  vault_unlock(const char *master);
 int  vault_save(void);
 void vault_lock(void);
+void vault_reset(void);        /* erase the vault store and keys (factory reset) */
 int  vault_change_master(const char *master);
 ventry_t *vault_add(void);
 void vault_delete(int i);

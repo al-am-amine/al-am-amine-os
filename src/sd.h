@@ -13,3 +13,4 @@ void sd_prepare_arm(int on);              /* erase + encrypt the card at the nex
 /* called by the lock (off the screen thread) with the tagged secret */
 void sd_on_unlock(const char *secret);
 void sd_on_new_code(const char *secret);
+void sd_reset_key(void);                  /* erase the device card key (factory reset) */

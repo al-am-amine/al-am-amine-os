@@ -547,6 +547,8 @@ static void *watch(void *a) {
   return 0;
 }
 
+void sd_reset_key(void) { unlink(DEVKEY); } /* factory reset: forget this phone's card key */
+
 void sd_init(void) {
   pthread_t t;
   pthread_attr_t at;
