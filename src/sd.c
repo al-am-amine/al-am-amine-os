@@ -61,6 +61,7 @@ typedef struct {
 static pthread_mutex_t m = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t cv = PTHREAD_COND_INITIALIZER;
 static int state = SD_NONE, armed;
+static int reset_req;          /* factory reset asks the watch thread to tear a card down */
 static char msg[96] = "No card";
 static char secret[96];        /* handed over by the lock, wiped once used */
 static int secret_new;         /* 1: it is a new code (re-seal), 0: an unlock */
@@ -506,6 +507,10 @@ static void *watch(void *a) {
   int present = 0;
   time_t last_backup = 0;
   for (;;) {
+    pthread_mutex_lock(&m);
+    int rr = reset_req; reset_req = 0;
+    pthread_mutex_unlock(&m);
+    if (rr) { card_gone(); armed = 0; set(SD_NONE, "No card"); present = 0; } /* factory reset */
     int now_present = find_card();
     if (!now_present && present) { card_gone(); set(SD_NONE, "No card"); }
     if (now_present && !present) {
@@ -547,7 +552,15 @@ static void *watch(void *a) {
   return 0;
 }
 
-void sd_reset_key(void) { unlink(DEVKEY); } /* factory reset: forget this phone's card key */
+void sd_reset_key(void) { /* factory reset: forget this phone's card key, tear a card down */
+  int f = open(DEVKEY, O_WRONLY | O_NOFOLLOW);
+  if (f >= 0) { uint8_t z[32]; if (!alm_random(z, 32)) { write(f, z, 32); } fsync(f); close(f); crypto_wipe(z, sizeof z); }
+  unlink(DEVKEY); /* overwrite first: unlink alone leaves the key on flash */
+  pthread_mutex_lock(&m);
+  reset_req = 1;            /* teardown runs on the watch thread (owns master/state) */
+  pthread_cond_signal(&cv);
+  pthread_mutex_unlock(&m);
+}
 
 void sd_init(void) {
   pthread_t t;

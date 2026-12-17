@@ -396,7 +396,7 @@ static void set_draw(void) {
         vault_reset();
         sd_reset_key();
         app_home();   /* leave Settings; the lock takes over for the new code */
-        lock_now();
+        lock_init();  /* no code now: comes up in set-new-code (L_NEW1), never unlocked */
       }
     }
   }
