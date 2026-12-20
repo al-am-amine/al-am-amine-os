@@ -83,9 +83,9 @@ This is a personal project published so others can use and learn from it. It run
 
 - **Tested on the device:** boot by our own init (alm-init), UI and transitions, all lock types, vault, Bluetooth keyboard to a PC, Wi-Fi and
   hotspot, terminal with Kali, encrypted SD card (on a loop-device test card), audio engine with Wi-Fi PCM, DSP, Audio app,
-  removing stock Android.
-- **Written, not yet tested end-to-end:** Bluetooth audio streamed from a phone, a physical SD card, motion lock,
-  the code prompt before a factory reset (built, analyzer-clean and unit-tested, not yet run on the phone).
+  removing stock Android,
+  factory reset behind the current code (cancel, wrong code, screen-off and the real erase).
+- **Written, not yet tested end-to-end:** Bluetooth audio streamed from a phone, a physical SD card, motion lock.
 - **Only the GT-S7262 is supported.** Other phones need their own kernel interfaces (display, touch, audio,
   Bluetooth chip), but the UI and crypto code are portable C.
 
