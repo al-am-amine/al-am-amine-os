@@ -20,6 +20,15 @@
 
 static int dirty;
 
+/* called by the lock only after the owner's current code was verified */
+static void factory_reset(void) {
+  lock_reset();
+  vault_reset();
+  sd_reset_key();
+  app_home();   /* leave Settings; the lock takes over for the new code */
+  lock_init();  /* no code now: comes up in set-new-code (L_NEW1), never unlocked */
+}
+
 /* Everything Settings shows about the outside world (Bluetooth daemon, the
  * intrusion log, the kernel) is read by this thread, never by the frame:
  * one slow socket reply used to freeze the page mid-scroll, then jump. */
@@ -392,16 +401,12 @@ static void set_draw(void) {
       if (!sure) fr_t = U.t;
       else {
         fr_t = 0;
-        lock_reset();
-        vault_reset();
-        sd_reset_key();
-        app_home();   /* leave Settings; the lock takes over for the new code */
-        lock_init();  /* no code now: comes up in set-new-code (L_NEW1), never unlocked */
+        lock_request_wipe(factory_reset); /* only the owner's current code erases */
       }
     }
   }
   y += ROW_H;
-  hint(&y, "Erases the screen code, the vault and the card key, and asks you to set a new code. Saved vault entries and any encrypted card are lost.");
+  hint(&y, "Asks for your current code, then erases the screen code, the vault and the card key, and asks you to set a new code. Saved vault entries and any encrypted card are lost.");
 
   content_h = y - y0;
   if (dirty && !U.down) { settings_save(); dirty = 0; }

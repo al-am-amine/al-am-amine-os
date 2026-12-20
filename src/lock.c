@@ -47,6 +47,8 @@ static char code[MAXLEN + 1], first[MAXLEN + 1];
 static char msg[64];
 static float leave = 0; /* 0 = covering, 1 = gone (slide-up animation) */
 static int leaving;
+static void (*wipe_cb)(void); /* pending factory reset, run after the current code */
+static int relock;             /* screen went off while a change was being checked */
 static uint64_t shake_t0;
 static fb_t bg;
 /* clock face shown first; touching or swiping it brings up the unlock method */
@@ -202,8 +204,15 @@ int lock_sliding(void) { return leaving; }
 void lock_reset(void) { unlink(CONF); unlink(FAILF); } /* factory reset: forget the screen code */
 
 void lock_now(void) {
-  if (mode != L_OPEN && !leaving) return;
+  /* a change/erase waiting for the current code is dropped back to a full lock:
+   * otherwise screen-off then Back would return to the open phone */
+  if (changing && busy && !leaving) { relock = 1; return; } /* applied once the check ends */
+  if (mode != L_OPEN && !leaving && !changing) return;
   if (!lock_has_code()) return;
+  changing = 0;
+  wipe_cb = 0;
+  crypto_wipe(first, sizeof first);
+  npat = 0;
   mode = L_ENTER;
   leaving = 0;
   leave = 0;
@@ -215,7 +224,16 @@ void lock_now(void) {
   U.focus = 0;
 }
 
+/* destructive actions (factory reset) run only after the current code is
+ * proven: same L_OLD step, same back-off; BACK cancels and nothing is erased */
+void lock_request_wipe(void (*done)(void)) {
+  if (!lock_has_code()) { done(); return; }
+  lock_request_change(cur_type);
+  wipe_cb = done;
+}
+
 void lock_request_change(int type) {
+  wipe_cb = 0;
   load_type();
   new_type = type;
   npat = 0;
@@ -312,6 +330,16 @@ static void submit(int kres) {
       fails_set(0);
       hap(HAP_CONFIRM);
       crypto_wipe(code, sizeof code);
+      if (mode == L_OLD && wipe_cb) {
+        void (*f)(void) = wipe_cb;
+        wipe_cb = 0;
+        changing = 0;
+        mode = L_OPEN;
+        npat = 0;
+        msg[0] = 0;
+        f(); /* erases, then lock_init() brings up set-new-code */
+        return;
+      }
       if (mode == L_OLD) { mode = L_NEW1; npat = 0; msg[0] = 0; return; }
       leaving = 1; /* slide away */
       changing = 0;
@@ -717,6 +745,7 @@ void lock_draw(void) {
   if (mode == L_ENTER && it == LOCK_PATTERN) snprintf(title, sizeof title, "%s", tr("Draw your pattern"));
   else if (mode == L_ENTER && it == LOCK_KNOCK) snprintf(title, sizeof title, "%s", tr("Knock your rhythm"));
   else if (mode == L_ENTER) snprintf(title, sizeof title, tr("Enter %s"), tr(noun[it]));
+  else if (mode == L_OLD && wipe_cb) snprintf(title, sizeof title, tr("Enter %s to erase"), tr(noun[it]));
   else if (mode == L_OLD) snprintf(title, sizeof title, tr("Current %s"), tr(noun[it]));
   else if (mode == L_NEW1)
     snprintf(title, sizeof title, "%s", it == LOCK_PIN ? "New PIN (6-16 digits)" : it == LOCK_PASSWORD ? "New password (6+ characters)" : it == LOCK_KNOCK ? "Knock a rhythm (6+ taps)" : "Draw a new pattern (4+ dots)");
@@ -780,6 +809,7 @@ void lock_draw(void) {
     else if (changing && mode != L_ENTER) {
       mode = L_OPEN;
       changing = 0;
+      wipe_cb = 0;
       U.focus = 0;
       crypto_wipe(first, sizeof first);
       crypto_wipe(code, sizeof code);
@@ -797,6 +827,7 @@ void lock_draw(void) {
       if (busy == 2) pthread_join(kdf_th, 0);
       busy = 0;
       submit(kdf_res);
+      if (relock) { relock = 0; lock_now(); }
     }
   }
   U.fb.oy = 0;

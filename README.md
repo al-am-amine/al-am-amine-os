@@ -13,8 +13,8 @@
 into a small, private pocket computer: an encrypted password vault that types into your PC over
 Bluetooth, an encrypted SD card, a Bluetooth/Wi-Fi audio receiver for your speakers, a real terminal,
 and a 60 fps interface. It is **not an Android app or a ROM**: the user interface, the
-graphics, the crypto plumbing, the audio engine and the daemons are about 11,500 lines of hand-written C for this
-phone, started by Android's `init` directly from the boot image. No Java, no framework, no apps you didn't write.
+graphics, the crypto plumbing, the audio engine, the daemons and PID 1 itself are about 15,000 lines of hand-written C for
+this phone, started by its own `init` (alm-init) directly from the boot image. No Java, no framework, no apps you didn't write.
 
 <p align="center"><img src="docs/screenshots/showcase.png" alt="Lock screen, home, Audio, equalizer and Symbols" width="100%"></p>
 
@@ -24,7 +24,7 @@ phone, started by Android's `init` directly from the boot image. No Java, no fra
 |---|---|
 | **Vault** | Passwords, e-mail logins, keys, notes and cards in one file sealed with **Argon2i (16 MiB) + XChaCha20-Poly1305**. Lives in locked memory, never in swap. Brute-force back-off survives reboots. |
 | **Keyboard** | The phone is a **Bluetooth keyboard**: send a password from the vault, or type with the phone. Non-ASCII characters go through each OS's Unicode input (Windows, Linux, macOS). |
-| **Lock** | PIN, password, pattern (anti-aliased, magnetic dots) or **knock** (taps + rhythm). The secret only ever exists as an Argon2 hash. Optional **intruder trap**: after N wrong codes it shows a decoy home screen and logs the attempt. |
+| **Lock** | PIN, password, pattern (anti-aliased, magnetic dots) or **knock** (taps + rhythm). The secret only ever exists as an Argon2 hash. Optional **intruder trap**: after N wrong codes it shows a decoy home screen and logs the attempt. **Factory reset** in Settings asks for the current code before it erases anything. |
 | **SD card** | The whole card is **dm-crypt AES** with a key sealed by your lock *and* a secret on the phone. On its own the card reveals nothing. Holds files, music, encrypted swap and automatic vault backups. |
 | **Audio** | **Bluetooth A2DP receiver** (own SBC decoder) and **lossless Wi-Fi receiver** (Scream, up to 24-bit/96 kHz) to the headphone jack or speaker. Double-precision DSP: 10-band EQ, presets, bass/treble, balance, crossfeed, limiter, TPDF dither. |
 | **Kali** | Kali Linux as a native root chroot, with a tool centre: 58 tools in 10 categories, one tap to run or install, size-checked packs, and a live view of what the hardware allows. See [docs/KALI.md](docs/KALI.md). |
@@ -42,7 +42,7 @@ The phone has **no SIM and no camera in this build, by design**. It is a securit
  boot image (KERNEL partition)        /data/alm (userland, updatable without flashing)
  ┌───────────────────────────┐        ┌──────────────────────────────────────────────┐
  │ stock Samsung kernel 3.0  │        │ alm-shell   UI, apps, lock, vault, SD crypto │
- │ Android init + adbd       │──────▶ │ alm-audio   A2DP sink · Wi-Fi PCM · DSP      │
+ │ alm-init (PID 1) + adbd   │──────▶ │ alm-audio   A2DP sink · Wi-Fi PCM · DSP      │
  │ our init.rc + alm-splash  │  boot  │ pocket-hidd Bluetooth HID keyboard (BlueZ 4) │
  └───────────────────────────┘        │ alm-wifi · alm-hci · alm-run · busybox       │
                                       └──────────────────────────────────────────────┘
@@ -81,10 +81,11 @@ Prebuilt binaries for every release are on the [Releases](../../releases) page.
 
 This is a personal project published so others can use and learn from it. It runs daily on one phone.
 
-- **Tested on the device:** boot, UI and transitions, all lock types, vault, Bluetooth keyboard to a PC, Wi-Fi and
+- **Tested on the device:** boot by our own init (alm-init), UI and transitions, all lock types, vault, Bluetooth keyboard to a PC, Wi-Fi and
   hotspot, terminal with Kali, encrypted SD card (on a loop-device test card), audio engine with Wi-Fi PCM, DSP, Audio app,
   removing stock Android.
-- **Written, not yet tested end-to-end:** Bluetooth audio streamed from a phone, a physical SD card, motion lock.
+- **Written, not yet tested end-to-end:** Bluetooth audio streamed from a phone, a physical SD card, motion lock,
+  the code prompt before a factory reset (built, analyzer-clean and unit-tested, not yet run on the phone).
 - **Only the GT-S7262 is supported.** Other phones need their own kernel interfaces (display, touch, audio,
   Bluetooth chip), but the UI and crypto code are portable C.
 
